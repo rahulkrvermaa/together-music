@@ -228,6 +228,10 @@ export async function addToQueue({ roomId, track, user }) {
   const itemId = `qi_${nanoid(10)}`;
 
   if (isDbConnected()) {
+    const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
+    if (existing) {
+      return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
+    }
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -259,6 +263,9 @@ export async function addToQueue({ roomId, track, user }) {
   }
 
   const queue = mem.queues.get(roomId) || [];
+  if (queue.some((q) => q.trackId === track.id || q.track?.id === track.id)) {
+    return [...queue].sort((a, b) => a.position - b.position);
+  }
   const nextPos = queue.length > 0 ? Math.max(...queue.map((q) => q.position)) + 1 : 0;
   queue.push({
     itemId,
@@ -278,6 +285,10 @@ export async function addToQueue({ roomId, track, user }) {
 
 export async function removeFromQueue({ roomId, itemId }) {
   if (isDbConnected()) {
+    const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
+    if (existing) {
+      return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
+    }
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -310,6 +321,10 @@ export async function reorderQueue({ roomId, orderedItemIds }) {
   if (!Array.isArray(orderedItemIds)) return null;
 
   if (isDbConnected()) {
+    const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
+    if (existing) {
+      return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
+    }
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {

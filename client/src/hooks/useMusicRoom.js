@@ -12,6 +12,7 @@ export function useMusicRoom(roomId) {
     setActiveRoomId,
     setIsRoomMode,
     setCurrentTrack,
+    onRoomTrackEndedRef,
   } = useMusic();
 
   const [roomState, setRoomState] = useState(null);
@@ -300,6 +301,21 @@ export function useMusicRoom(roomId) {
       socket.emit(event, payload, (res) => resolve(res || { ok: true }));
     });
   }, []);
+
+  const isHostRef = useRef(isHost);
+  isHostRef.current = isHost;
+
+  useEffect(() => {
+    if (!onRoomTrackEndedRef) return;
+    onRoomTrackEndedRef.current = () => {
+      if (isHostRef.current && roomId) {
+        emitAck('host-next', { roomId, autoAdvance: true });
+      }
+    };
+    return () => {
+      onRoomTrackEndedRef.current = null;
+    };
+  }, [onRoomTrackEndedRef, emitAck, roomId]);
 
   return {
     roomState,

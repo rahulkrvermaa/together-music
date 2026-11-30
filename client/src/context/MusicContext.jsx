@@ -139,6 +139,7 @@ export function MusicProvider({ children }) {
   // Active room binding
   const [activeRoomId, setActiveRoomId] = useState(null);
   const [isRoomMode, setIsRoomMode] = useState(false);
+  const onRoomTrackEndedRef = useRef(null);
 
   // Sleep timer state
   const [sleepEndTime, setSleepEndTime] = useState(null);
@@ -500,7 +501,10 @@ export function MusicProvider({ children }) {
   useEffect(() => {
     const audio = htmlAudioRef.current;
     const onEnded = () => {
-      if (isRoomMode) return;
+      if (isRoomMode) {
+        onRoomTrackEndedRef.current?.();
+        return;
+      }
       if (repeat === 'one') {
         audioRef.current.currentTime = 0;
         audioRef.current.play().catch(() => {});
@@ -540,7 +544,7 @@ export function MusicProvider({ children }) {
       },
     };
 
-    if (!audio || isRoomMode) return;
+    if (!audio) return;
     audio.addEventListener('ended', onEnded);
     return () => audio.removeEventListener('ended', onEnded);
   }, [isRoomMode, repeat, playNextSolo]);
@@ -693,6 +697,7 @@ export function MusicProvider({ children }) {
         setActiveRoomId,
         isRoomMode,
         setIsRoomMode,
+        onRoomTrackEndedRef,
         sleepMinutesLeft,
         setSleepTimer,
       }}

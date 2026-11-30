@@ -18,6 +18,14 @@ import { fetchAutoDjTrack, resolveTrackById } from '../controllers/musicControll
 
 const PLAYBACK_LEAD_MS = 250;
 const roomRequests = new Map(); // roomId -> Array<{ requestId, track, requestedBy, requestedByName, timestamp }>
+const roomRecentTracks = new Map(); // roomId -> Array<string>
+
+function recordRoomTrack(roomId, trackId) {
+  if (!roomId || !trackId) return;
+  const list = roomRecentTracks.get(roomId) || [];
+  const next = [trackId, ...list.filter((id) => id !== trackId)].slice(0, 15);
+  roomRecentTracks.set(roomId, next);
+}
 
 function hasRoomControl(room, userId) {
   if (!room || !userId) return false;
@@ -383,7 +391,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, playback: updated.playback });
     });
 
-    socket.on('host-next', async ({ roomId } = {}, ack) => {
+    socket.on('host-next', async ({ roomId, autoAdvance = false } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -392,14 +400,23 @@ export function registerRoomSockets(io) {
         return;
       }
 
+      if (state.currentTrack?.id) {
+        recordRoomTrack(roomId, state.currentTrack.id);
+      }
+
       const { nextItem, queue } = await popNextFromQueue(roomId);
       let nextTrack = nextItem?.track || null;
 
-      if (!nextTrack && state.room.autoDj) {
+      // Play a related track if queue is empty when user clicks Next OR when Auto-DJ is enabled
+      if (!nextTrack && (!autoAdvance || state.room.autoDj)) {
+        const excludeIds = [
+          ...(roomRecentTracks.get(roomId) || []),
+          ...(state.currentTrack ? [state.currentTrack.id] : []),
+        ];
         nextTrack = await fetchAutoDjTrack({
           vibe: state.room.vibe || 'Hindi Bollywood',
           currentTrack: state.currentTrack,
-          excludeIds: state.currentTrack ? [state.currentTrack.id] : [],
+          excludeIds,
         });
       }
 
@@ -418,6 +435,7 @@ export function registerRoomSockets(io) {
         if (typeof ack === 'function') ack({ ok: true, emptyQueue: true });
         return;
       }
+      recordRoomTrack(roomId, nextTrack.id);
       const updated = await updatePlayback(
         roomId,
         {
@@ -449,6 +467,7 @@ export function registerRoomSockets(io) {
       }
       await closeRoom(roomId);
       roomRequests.delete(roomId);
+      roomRecentTracks.delete(roomId);
       io.to(roomId).emit('room-closed', { roomId });
       io.emit('rooms-updated');
       if (typeof ack === 'function') ack({ ok: true });

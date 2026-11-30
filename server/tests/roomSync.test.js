@@ -84,6 +84,14 @@ test('Room lifecycle, queue, and playback state revisions', async () => {
   assert.equal(queueAfterAdd.length, 1);
   assert.equal(queueAfterAdd[0].addedByName, 'FriendUser');
 
+  // Duplicate track should not be added twice
+  const queueAfterDup = await addToQueue({
+    roomId: created.room.roomId,
+    track: MOCK_TRACK_2,
+    user: host,
+  });
+  assert.equal(queueAfterDup.length, 1);
+
   const updated = await updatePlayback(created.room.roomId, {
     status: 'playing',
     position: 12,

@@ -694,11 +694,10 @@ export function ListeningRoomPage({ onRoomContextChange }) {
 
             <div className="space-y-1.5 max-h-[260px] overflow-y-auto">
               {searchResults.map((t) => {
-                const queuedOwnedItem = queue.find(
-                  (q) =>
-                    q.track.id === t.id &&
-                    (isHost || (user?.userId && q.addedBy === user.userId))
-                );
+                const queuedItem = queue.find((q) => q.track.id === t.id);
+                const canDeleteQueued =
+                  queuedItem &&
+                  (isHost || (user?.userId && queuedItem.addedBy === user.userId));
                 const alreadyRequested =
                   !isHost &&
                   songRequests.some(
@@ -742,16 +741,20 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                           </span>
                         </button>
                       )}
-                      {queuedOwnedItem ? (
+                      {canDeleteQueued ? (
                         <button
                           type="button"
-                          onClick={() => removeFromQueue(queuedOwnedItem.itemId)}
+                          onClick={() => removeFromQueue(queuedItem.itemId)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2A1818] hover:bg-[#F26B6B] text-[#F26B6B] hover:text-[#090A0A] border border-[#F26B6B]/40 text-[11px] font-medium transition-colors cursor-pointer"
                           title="Remove from queue"
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>Delete</span>
                         </button>
+                      ) : queuedItem ? (
+                        <span className="px-2.5 py-1 rounded-full bg-[#181B19] border border-[#282D29] text-[11px] text-[#929891]">
+                          In Queue
+                        </span>
                       ) : (
                         <button
                           type="button"
