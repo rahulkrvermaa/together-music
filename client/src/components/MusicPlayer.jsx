@@ -63,13 +63,16 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
   };
 
   const track = roomControls?.currentTrack || currentTrack;
+  const effectiveIsPlaying = isRoomMode && roomControls
+    ? roomControls.playbackStatus === 'playing' || isPlaying
+    : isPlaying;
   const isFav = track ? isFavourite(track.id) : false;
   const canControl = !isRoomMode || roomControls?.isHost;
 
   const handlePlayPause = () => {
     if (isRoomMode && roomControls) {
       if (!roomControls.isHost) return;
-      if (isPlaying) roomControls.hostPause(currentTime);
+      if (effectiveIsPlaying) roomControls.hostPause(currentTime);
       else roomControls.hostPlay(track?.id, currentTime);
     } else {
       toggleSoloPlayPause();
@@ -198,11 +201,11 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
               onClick={handlePlayPause}
               disabled={!canControl || !track}
               className="w-9 h-9 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] disabled:opacity-40 text-[#090A0A] flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
-              title={isPlaying ? 'Pause' : 'Play'}
+              title={effectiveIsPlaying ? 'Pause' : 'Play'}
             >
               {isBuffering ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isPlaying ? (
+              ) : effectiveIsPlaying ? (
                 <Pause className="w-4 h-4 fill-current" />
               ) : (
                 <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -261,11 +264,11 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
             onClick={handlePlayPause}
             disabled={!canControl || !track}
             className="w-9 h-9 rounded-full bg-[#C5F36A] text-[#090A0A] flex items-center justify-center disabled:opacity-40"
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={effectiveIsPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
               <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isPlaying ? (
+            ) : effectiveIsPlaying ? (
               <Pause className="w-4 h-4 fill-current" />
             ) : (
               <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -422,7 +425,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
                 disabled={!canControl}
                 className="w-16 h-16 rounded-full bg-[#C5F36A] text-[#090A0A] flex items-center justify-center disabled:opacity-40"
               >
-                {isPlaying ? (
+                {effectiveIsPlaying ? (
                   <Pause className="w-7 h-7 fill-current" />
                 ) : (
                   <Play className="w-7 h-7 fill-current ml-0.5" />

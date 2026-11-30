@@ -12,6 +12,9 @@ export function useMusicRoom(roomId) {
     setActiveRoomId,
     setIsRoomMode,
     setCurrentTrack,
+    setIsPlaying,
+    setCurrentTime,
+    setDuration,
     onRoomTrackEndedRef,
   } = useMusic();
 
@@ -27,6 +30,8 @@ export function useMusicRoom(roomId) {
   const clockOffsetRef = useRef(0);
   const scheduledTimerRef = useRef(null);
   const playbackRef = useRef(null);
+  const currentTrackRef = useRef(null);
+  const lastAppliedRevisionRef = useRef(0);
 
   const isPrimaryHost = Boolean(
     roomState?.room?.hostId && user?.userId && roomState.room.hostId === user.userId
@@ -39,8 +44,23 @@ export function useMusicRoom(roomId) {
   );
 
   const applyServerPlayback = useCallback(
-    (playback, track) => {
+    (playback, track, { force = false } = {}) => {
+      if (
+        !force &&
+        playback?.revision &&
+        playback.revision === lastAppliedRevisionRef.current &&
+        playback.trackId === playbackRef.current?.trackId &&
+        playback.status === playbackRef.current?.status
+      ) {
+        return;
+      }
+      if (playback?.revision) {
+        lastAppliedRevisionRef.current = playback.revision;
+      }
+
       playbackRef.current = playback;
+      if (track) currentTrackRef.current = track;
+      const activeTrack = track || currentTrackRef.current;
       const audio = audioRef.current;
       if (!audio) return;
 
@@ -49,22 +69,29 @@ export function useMusicRoom(roomId) {
         scheduledTimerRef.current = null;
       }
 
-      if (track) {
-        loadTrackSource(track);
-        setCurrentTrack(track);
-      }
-
       if (!playback || !playback.trackId) {
+        if (activeTrack) {
+          loadTrackSource(activeTrack);
+          setCurrentTrack(activeTrack);
+        }
         audio.pause();
+        setIsPlaying(false);
         return;
       }
 
       const estimatedServerNow = Date.now() + clockOffsetRef.current;
 
       if (playback.status === 'paused') {
+        if (activeTrack) {
+          loadTrackSource(activeTrack, { autoplay: false, startSeconds: playback.position || 0 });
+          setCurrentTrack(activeTrack);
+          setDuration(activeTrack.duration || 0);
+        }
         audio.pause();
+        setIsPlaying(false);
         if (Number.isFinite(playback.position)) {
           audio.currentTime = playback.position;
+          setCurrentTime(playback.position);
         }
         return;
       }
@@ -72,9 +99,21 @@ export function useMusicRoom(roomId) {
       if (playback.status === 'playing') {
         const delayMs = playback.startedAt - estimatedServerNow;
         const startAudio = async (targetPos) => {
-          if (Math.abs(audio.currentTime - targetPos) > 0.35) {
-            audio.currentTime = Math.max(0, targetPos);
+          const pos = Math.max(0, targetPos);
+          if (activeTrack) {
+            loadTrackSource(activeTrack, {
+              autoplay: activeTrack.provider === 'youtube',
+              startSeconds: pos,
+            });
+            setCurrentTrack(activeTrack);
+            setDuration(activeTrack.duration || 0);
           }
+          if (activeTrack?.provider !== 'youtube') {
+            if (Math.abs(audio.currentTime - pos) > 0.35) {
+              audio.currentTime = pos;
+            }
+          }
+          setCurrentTime(pos);
           try {
             await audio.play();
             setAutoplayBlocked(false);
@@ -88,7 +127,12 @@ export function useMusicRoom(roomId) {
         };
 
         if (delayMs > 30) {
-          audio.currentTime = Math.max(0, playback.position || 0);
+          if (activeTrack) {
+            loadTrackSource(activeTrack, { autoplay: false, startSeconds: playback.position || 0 });
+            setCurrentTrack(activeTrack);
+            setDuration(activeTrack.duration || 0);
+          }
+          setCurrentTime(Math.max(0, playback.position || 0));
           scheduledTimerRef.current = setTimeout(() => {
             startAudio(playback.position || 0);
           }, delayMs);
@@ -98,7 +142,7 @@ export function useMusicRoom(roomId) {
         }
       }
     },
-    [audioRef, loadTrackSource, setAudioError, setAutoplayBlocked, setCurrentTrack]
+    [audioRef, loadTrackSource, setAudioError, setAutoplayBlocked, setCurrentTime, setCurrentTrack, setDuration, setIsPlaying]
   );
 
   // Connect & sync room
@@ -143,7 +187,7 @@ export function useMusicRoom(roomId) {
 
     const onRoomState = (state) => {
       setRoomState(state);
-      applyServerPlayback(state.room.playback, state.currentTrack);
+      applyServerPlayback(state.room.playback, state.currentTrack, { force: true });
     };
 
     const onPlaybackUpdated = ({ playback, currentTrack }) => {
@@ -265,7 +309,8 @@ export function useMusicRoom(roomId) {
       if (!pb || pb.status !== 'playing' || !audio || audio.paused) return;
       const estServerNow = Date.now() + clockOffsetRef.current;
       const expectedPos = (pb.position || 0) + Math.max(0, (estServerNow - pb.startedAt) / 1000);
-      if (Math.abs(audio.currentTime - expectedPos) > 0.65) {
+      const threshold = currentTrackRef.current?.provider === 'youtube' ? 1.8 : 0.65;
+      if (Math.abs(audio.currentTime - expectedPos) > threshold) {
         audio.currentTime = expectedPos;
       }
     }, 4000);

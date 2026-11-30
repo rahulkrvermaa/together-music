@@ -85,6 +85,7 @@ function AppShell() {
           roomContext
             ? {
                 currentTrack: roomContext.roomState?.currentTrack,
+                playbackStatus: roomContext.roomState?.room?.playback?.status,
                 isHost: roomContext.isHost,
                 hostPlay: roomContext.hostPlay,
                 hostPause: roomContext.hostPause,

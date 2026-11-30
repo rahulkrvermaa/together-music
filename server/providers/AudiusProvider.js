@@ -355,13 +355,20 @@ export class AudiusProvider extends MusicProvider {
     } catch (err) {
       const excludedSet = new Set(excludeIds);
       if (seedTrackId) excludedSet.add(seedTrackId);
-      const fallbackTracks = getFallbackTracks(genre || artist, { genre })
+      const genreMatches = getFallbackTracks(genre || artist, { genre })
         .filter((t) => !excludedSet.has(t.id));
+      const allUnexcluded = getFallbackTracks().filter((t) => !excludedSet.has(t.id));
+      const tracks =
+        genreMatches.length > 0
+          ? genreMatches
+          : allUnexcluded.length > 0
+            ? allUnexcluded
+            : getFallbackTracks();
       return {
         provider: 'fallback',
         available: false,
         fallback: true,
-        tracks: fallbackTracks.length > 0 ? fallbackTracks : getFallbackTracks(),
+        tracks,
         message: `Live API unavailable (${err.message}). Showing built-in recommendations.`,
       };
     }

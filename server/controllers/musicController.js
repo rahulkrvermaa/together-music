@@ -128,28 +128,32 @@ export async function getArtists(req, res) {
 }
 
 export async function fetchAutoDjTrack({ vibe = 'Hindi Bollywood', currentTrack = null, excludeIds = [] } = {}) {
+  const excluded = new Set(excludeIds);
+  if (currentTrack?.id) excluded.add(currentTrack.id);
+
   try {
     const result = await withYouTubeFallback(
       () =>
         youtubeProvider.getRecommendations({
           seedTrackId: currentTrack?.id || '',
           genre: vibe,
-          artist: currentTrack?.artist || '',
-          excludeIds,
+          artist: '',
+          excludeIds: Array.from(excluded),
         }),
       () =>
         audiusProvider.getRecommendations({
           seedTrackId: currentTrack?.id || '',
           genre: vibe,
-          artist: currentTrack?.artist || '',
-          excludeIds,
+          artist: '',
+          excludeIds: Array.from(excluded),
         })
     );
     const list = result?.tracks || [];
     if (list.length === 0) return null;
-    const pool = list.filter((t) => !excludeIds.includes(t.id));
-    const choices = pool.length > 0 ? pool : list;
-    return choices[Math.floor(Math.random() * Math.min(choices.length, 5))];
+    const pool = list.filter((t) => !excluded.has(t.id));
+    const choices = pool.length > 0 ? pool : list.filter((t) => t.id !== currentTrack?.id);
+    const finalPool = choices.length > 0 ? choices : list;
+    return finalPool[Math.floor(Math.random() * finalPool.length)];
   } catch {
     return null;
   }

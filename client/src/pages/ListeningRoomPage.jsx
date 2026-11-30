@@ -176,6 +176,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
   const { room, currentTrack, queue, listeners } = roomState;
   const connectedListeners = listeners.filter((l) => l.isConnected);
   const hostListener = listeners.find((l) => l.userId === room.hostId);
+  const roomIsPlaying = room.playback?.status === 'playing' || isPlaying;
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   const moveQueueItem = (idx, dir) => {
@@ -313,13 +314,13 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                           <button
                             type="button"
                             onClick={() =>
-                              isPlaying
+                              roomIsPlaying
                                 ? hostPause(currentTime)
                                 : hostPlay(currentTrack.id, currentTime)
                             }
                             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] text-[#090A0A] text-xs font-semibold cursor-pointer"
                           >
-                            {isPlaying ? (
+                            {roomIsPlaying ? (
                               <>
                                 <Pause className="w-4 h-4 fill-current" /> Pause
                               </>

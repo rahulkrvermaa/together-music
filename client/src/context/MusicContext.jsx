@@ -79,6 +79,8 @@ export function MusicProvider({ children }) {
         getYouTubePlayerSync()?.pauseVideo?.();
       }
       htmlAudioRef.current?.pause();
+      setIsPlaying(false);
+      setIsBuffering(false);
     },
     get currentTime() {
       if (activeEngineRef.current === 'youtube') {
@@ -365,23 +367,31 @@ export function MusicProvider({ children }) {
   }, []);
 
   const loadTrackSource = useCallback(
-    (track) => {
+    (track, { autoplay = false, startSeconds = 0 } = {}) => {
       const audio = htmlAudioRef.current;
       if (!track) return;
 
       if (track.provider === 'youtube' && track.providerTrackId) {
         if (audio) audio.pause();
         activeEngineRef.current = 'youtube';
-        if (ytVideoIdRef.current !== track.providerTrackId) {
+        const isSameVideo = ytVideoIdRef.current === track.providerTrackId;
+        if (!isSameVideo || autoplay) {
           ytVideoIdRef.current = track.providerTrackId;
-          ytPendingSeekRef.current = null;
-          setCurrentTime(0);
+          ytPendingSeekRef.current = startSeconds > 0 ? startSeconds : null;
+          setCurrentTime(startSeconds || 0);
           setDuration(track.duration || 0);
           setAudioError(null);
           ytLoadPromiseRef.current = ensureYouTubePlayer(ytCallbacksRef.current)
             .then((yt) => {
               yt.setVolume?.(Math.round((isMuted ? 0 : volume) * 100));
-              yt.cueVideoById?.(track.providerTrackId);
+              if (autoplay) {
+                yt.loadVideoById?.({
+                  videoId: track.providerTrackId,
+                  startSeconds: Math.max(0, startSeconds || 0),
+                });
+              } else if (!isSameVideo) {
+                yt.cueVideoById?.(track.providerTrackId, Math.max(0, startSeconds || 0));
+              }
               return yt;
             })
             .catch((err) => {
@@ -427,6 +437,17 @@ export function MusicProvider({ children }) {
       setAutoplayBlocked(false);
       if (queueList) setSoloQueue(queueList);
 
+      if (track.provider === 'youtube') {
+        loadTrackSource(track, { autoplay: true, startSeconds: 0 });
+        try {
+          await audio.play();
+        } catch (err) {
+          setAudioError('Playback failed: ' + err.message);
+          setIsPlaying(false);
+        }
+        return;
+      }
+
       loadTrackSource(track);
       try {
         await audio.play();
@@ -445,9 +466,12 @@ export function MusicProvider({ children }) {
   const toggleSoloPlayPause = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
-    if (audio.paused) {
+    if (audio.paused && !isPlaying) {
       if (!audio.src) {
-        loadTrackSource(currentTrack);
+        loadTrackSource(currentTrack, {
+          autoplay: currentTrack.provider === 'youtube',
+          startSeconds: currentTime,
+        });
       }
       try {
         await audio.play();
@@ -461,7 +485,7 @@ export function MusicProvider({ children }) {
     } else {
       audio.pause();
     }
-  }, [currentTrack, loadTrackSource]);
+  }, [currentTrack, isPlaying, currentTime, loadTrackSource]);
 
   const seekSolo = useCallback(
     (seconds) => {
@@ -671,6 +695,7 @@ export function MusicProvider({ children }) {
         soloQueue,
         setSoloQueue,
         isPlaying,
+        setIsPlaying,
         isBuffering,
         audioError,
         setAudioError,
@@ -678,7 +703,9 @@ export function MusicProvider({ children }) {
         setAutoplayBlocked,
         unlockAudio,
         currentTime,
+        setCurrentTime,
         duration,
+        setDuration,
         volume,
         setVolume,
         isMuted,
