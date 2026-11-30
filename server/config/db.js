@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 let dbConnected = false;
+let hasConnected = false;
 let listenersRegistered = false;
 
 export async function connectDB() {
@@ -14,9 +15,11 @@ export async function connectDB() {
   if (!listenersRegistered) {
     listenersRegistered = true;
     mongoose.connection.on('connected', () => {
+      hasConnected = true;
       dbConnected = true;
     });
     mongoose.connection.on('reconnected', () => {
+      hasConnected = true;
       dbConnected = true;
       console.log('[DB] Reconnected to MongoDB Atlas');
     });
@@ -25,7 +28,7 @@ export async function connectDB() {
       console.warn('[DB] Disconnected from MongoDB Atlas');
     });
     mongoose.connection.on('error', (err) => {
-      console.error('[DB] MongoDB error:', err?.message || err);
+      console.error('[DB] MongoDB error:', err?.name);
     });
   }
 
@@ -33,11 +36,12 @@ export async function connectDB() {
     await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 5000,
     });
+    hasConnected = true;
     dbConnected = true;
     console.log('[DB] Connected to MongoDB Atlas');
     return true;
   } catch (err) {
-    console.error('[DB] MongoDB connection failed:', err.message);
+    console.error('[DB] MongoDB connection failed:', err.name);
     console.warn('[DB] Falling back to in-memory store.');
     dbConnected = false;
     return false;
@@ -46,4 +50,13 @@ export async function connectDB() {
 
 export function isDbConnected() {
   return dbConnected && mongoose.connection.readyState === 1;
+}
+
+// Keep rooms and libraries on the same store during a driver reconnect.
+export function usePersistentStore() {
+  if (isDbConnected()) return true;
+  if (hasConnected) {
+    throw Object.assign(new Error('Database reconnecting. Try again shortly.'), { status: 503 });
+  }
+  return false;
 }

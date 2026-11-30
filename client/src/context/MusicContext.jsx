@@ -48,7 +48,11 @@ export function MusicProvider({ children }) {
   });
 
   // Audio player state (unified HTML5 Audio + YouTube IFrame adapter)
-  const htmlAudioRef = useRef(typeof Audio !== 'undefined' ? new Audio() : null);
+  const htmlAudioRef = useRef(null);
+  if (!htmlAudioRef.current && typeof Audio !== 'undefined') htmlAudioRef.current = new Audio();
+  const sourceRevisionRef = useRef(0);
+  const wantsPlaybackRef = useRef(false);
+  const playIntentRef = useRef(0);
   const activeEngineRef = useRef('audio'); // 'audio' | 'youtube'
   const ytVideoIdRef = useRef(null);
   const ytLoadPromiseRef = useRef(null);
@@ -59,11 +63,16 @@ export function MusicProvider({ children }) {
   const audioRef = useRef({
     play: async () => {
       if (activeEngineRef.current === 'youtube') {
+        wantsPlaybackRef.current = true;
+        const intent = ++playIntentRef.current;
         const yt = ytLoadPromiseRef.current
           ? await ytLoadPromiseRef.current
           : await ensureYouTubePlayer(ytCallbacksRef.current);
+        if (intent !== playIntentRef.current || activeEngineRef.current !== 'youtube') return;
         if (yt && ytVideoIdRef.current) {
           if (ytPlayCheckTimerRef.current) clearTimeout(ytPlayCheckTimerRef.current);
+          ytPlayResolveRef.current?.();
+          ytPlayResolveRef.current = null;
           const st = yt.getPlayerState?.();
           if (st === 1) return;
           yt.playVideo?.();
@@ -86,6 +95,9 @@ export function MusicProvider({ children }) {
       return htmlAudioRef.current?.play();
     },
     pause: () => {
+      wantsPlaybackRef.current = false;
+      playIntentRef.current++;
+      setAutoplayBlocked(false);
       if (ytPlayCheckTimerRef.current) {
         clearTimeout(ytPlayCheckTimerRef.current);
         ytPlayCheckTimerRef.current = null;
@@ -409,58 +421,53 @@ export function MusicProvider({ children }) {
       setAudioError('Unable to stream this track. Check audio source.');
     };
 
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('error', onError);
-
-    return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('error', onError);
-    };
+    const handlers = { timeupdate: onTimeUpdate, loadedmetadata: onLoadedMetadata, waiting: onWaiting,
+      canplay: onCanPlay, playing: onPlaying, pause: onPause, error: onError };
+    const listeners = Object.entries(handlers).map(([name, handle]) => {
+      const listener = () => { if (activeEngineRef.current === 'audio') handle(); };
+      audio.addEventListener(name, listener);
+      return [name, listener];
+    });
+    return () => listeners.forEach(([name, listener]) => audio.removeEventListener(name, listener));
   }, []);
 
   const loadTrackSource = useCallback(
     (track, { autoplay = false, startSeconds = 0 } = {}) => {
       const audio = htmlAudioRef.current;
       if (!track) return;
+      const revision = ++sourceRevisionRef.current;
+      playIntentRef.current++;
+      wantsPlaybackRef.current = autoplay;
 
       if (track.provider === 'youtube' && track.providerTrackId) {
         if (audio) audio.pause();
         activeEngineRef.current = 'youtube';
-        const isSameVideo = ytVideoIdRef.current === track.providerTrackId;
-        if (!isSameVideo || autoplay) {
-          ytVideoIdRef.current = track.providerTrackId;
-          ytPendingSeekRef.current = startSeconds > 0 ? startSeconds : null;
-          setCurrentTime(startSeconds || 0);
-          setDuration(track.duration || 0);
-          setAudioError(null);
-          ytLoadPromiseRef.current = ensureYouTubePlayer(ytCallbacksRef.current)
-            .then((yt) => {
-              yt.setVolume?.(Math.round((isMuted ? 0 : volume) * 100));
-              if (autoplay) {
-                yt.loadVideoById?.({
-                  videoId: track.providerTrackId,
-                  startSeconds: Math.max(0, startSeconds || 0),
-                });
-              } else if (!isSameVideo) {
-                yt.cueVideoById?.(track.providerTrackId, Math.max(0, startSeconds || 0));
-              }
-              return yt;
-            })
-            .catch((err) => {
+        ytVideoIdRef.current = track.providerTrackId;
+        ytPendingSeekRef.current = startSeconds > 0 ? startSeconds : null;
+        setCurrentTime(startSeconds || 0);
+        setDuration(track.duration || 0);
+        setAudioError(null);
+        ytLoadPromiseRef.current = ensureYouTubePlayer(ytCallbacksRef.current)
+          .then((yt) => {
+            if (revision !== sourceRevisionRef.current) return null;
+            yt.setVolume?.(Math.round((audio?.volume ?? 1) * 100));
+            if (autoplay && wantsPlaybackRef.current) {
+              yt.loadVideoById?.({
+                videoId: track.providerTrackId,
+                startSeconds: Math.max(0, startSeconds || 0),
+              });
+            } else {
+              yt.cueVideoById?.(track.providerTrackId, Math.max(0, startSeconds || 0));
+            }
+            return yt;
+          })
+          .catch((err) => {
+            if (revision === sourceRevisionRef.current) {
+              ytVideoIdRef.current = null;
               setAudioError(err.message || 'Could not load YouTube player.');
-              return null;
-            });
-        }
+            }
+            return null;
+          });
         setCurrentTrack(track);
         recordRecent(track);
         return;
@@ -491,21 +498,23 @@ export function MusicProvider({ children }) {
 
         // Prefer offline cached blob if available (enables zero-internet playback)
         getOfflineAudioObjectUrl(track.offlineUrl || src).then((objUrl) => {
-          if (!objUrl || audio.dataset.trackId !== track.id) {
+          if (!objUrl || activeEngineRef.current !== 'audio' || audio.dataset.trackId !== track.id) {
             if (objUrl) URL.revokeObjectURL(objUrl);
             return;
           }
           const wasPlaying = !audio.paused;
+          const position = audio.currentTime;
           activeObjectUrlRef.current = objUrl;
           audio.src = objUrl;
           audio.load();
+          audio.currentTime = position;
           if (wasPlaying) audio.play().catch(() => {});
         });
       }
       setCurrentTrack(track);
       recordRecent(track);
     },
-    [recordRecent, isMuted, volume]
+    [recordRecent]
   );
 
   const playSoloTrack = useCallback(
@@ -516,21 +525,11 @@ export function MusicProvider({ children }) {
       setAutoplayBlocked(false);
       if (queueList) setSoloQueue(queueList);
 
-      if (track.provider === 'youtube') {
-        loadTrackSource(track, { autoplay: true, startSeconds: 0 });
-        try {
-          await audio.play();
-        } catch (err) {
-          setAudioError('Playback failed: ' + err.message);
-          setIsPlaying(false);
-        }
-        return;
-      }
-
-      loadTrackSource(track);
+      loadTrackSource(track, { autoplay: track.provider === 'youtube' });
       try {
         await audio.play();
       } catch (err) {
+        if (err.name === 'AbortError') return;
         if (err.name === 'NotAllowedError') {
           setAutoplayBlocked(true);
         } else {
@@ -555,6 +554,7 @@ export function MusicProvider({ children }) {
       try {
         await audio.play();
       } catch (err) {
+        if (err.name === 'AbortError') return;
         if (err.name === 'NotAllowedError') {
           setAutoplayBlocked(true);
         } else {
@@ -570,8 +570,9 @@ export function MusicProvider({ children }) {
     (seconds) => {
       const audio = audioRef.current;
       if (!audio || !Number.isFinite(seconds)) return;
-      audio.currentTime = Math.max(0, Math.min(seconds, audio.duration || duration || 0));
-      setCurrentTime(audio.currentTime);
+      const position = Math.max(0, Math.min(seconds, audio.duration || duration || 0));
+      audio.currentTime = position;
+      setCurrentTime(position);
     },
     [duration]
   );
@@ -616,7 +617,8 @@ export function MusicProvider({ children }) {
       }
     };
 
-    ytCallbacksRef.current = {
+    const callbacks = {
+      onAutoplayBlocked: () => { setAutoplayBlocked(true); setIsBuffering(false); },
       onTimeUpdate: (t) => setCurrentTime(t),
       onDuration: (d) => setDuration(d),
       onBuffering: (b) => setIsBuffering(b),
@@ -651,6 +653,11 @@ export function MusicProvider({ children }) {
       },
     };
 
+    for (const [name, callback] of Object.entries(callbacks)) {
+      ytCallbacksRef.current[name] = (...args) => {
+        if (activeEngineRef.current === 'youtube') callback(...args);
+      };
+    }
     if (!audio) return;
     audio.addEventListener('ended', onEnded);
     return () => audio.removeEventListener('ended', onEnded);
@@ -732,6 +739,7 @@ export function MusicProvider({ children }) {
   // Global keyboard shortcuts (Space: play/pause, M: mute, Left/Right: seek ±5s)
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target?.closest?.('button, a, dialog')) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
         return;

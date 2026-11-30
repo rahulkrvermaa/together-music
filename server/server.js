@@ -1,3 +1,4 @@
+import { asyncRoute } from './middleware/asyncRoute.js';
 import 'dotenv/config';
 import http from 'node:http';
 import express from 'express';
@@ -53,14 +54,15 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'together-server', timestamp: Date.now() });
 });
 
-app.post('/api/auth/guest', optionalAuth, createGuestSession);
-app.get('/api/library', requireAuth, handleGetLibrary);
-app.put('/api/library', requireAuth, handleSaveLibrary);
+app.post('/api/auth/guest', optionalAuth, asyncRoute(createGuestSession));
+app.get('/api/library', requireAuth, asyncRoute(handleGetLibrary));
+app.put('/api/library', requireAuth, asyncRoute(handleSaveLibrary));
 app.use('/api/rooms', optionalAuth, roomRoutes);
 app.use('/api/music', musicRoutes);
 
 app.use((err, _req, res, _next) => {
-  console.error('[Server Error]', err);
+  if (err.status === 503) return res.status(503).json({ error: err.message });
+  console.error('[Server Error]', err.name);
   res.status(500).json({ error: 'Internal server error.' });
 });
 
@@ -74,11 +76,11 @@ async function start() {
     }
   });
 
+  await connectDB();
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`[TOGETHER] Server listening on http://0.0.0.0:${PORT}`);
   });
 
-  await connectDB();
   setInterval(() => {
     cleanupStaleRooms()
       .then((ids) => purgeRoomEphemeralState(ids))

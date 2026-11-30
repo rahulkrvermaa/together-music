@@ -45,7 +45,7 @@ export function HomePage({ onStartRoomWithTrack }) {
 
   if (loadingCatalog) {
     return (
-      <div className="p-6 space-y-6 animate-pulse">
+      <div role="status" aria-label="Loading music" className="p-6 space-y-6 animate-pulse">
         <div className="h-56 rounded-[16px] bg-[#111313]" />
         <div className="h-44 rounded-[12px] bg-[#111313]" />
       </div>

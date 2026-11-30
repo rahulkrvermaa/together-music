@@ -34,7 +34,12 @@ function loadYouTubeApi() {
     const script = document.createElement('script');
     script.src = 'https://www.youtube.com/iframe_api';
     script.async = true;
-    script.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
+    script.onerror = () => {
+      apiPromise = null;
+      window.onYouTubeIframeAPIReady = prev;
+      script.remove();
+      reject(new Error('Failed to load YouTube IFrame API'));
+    };
     document.head.appendChild(script);
   });
 
@@ -69,6 +74,7 @@ export async function ensureYouTubePlayer(callbacks = {}) {
   }
 
   const YT = await loadYouTubeApi();
+  if (readyPromise) return readyPromise;
   const elId = ensureContainer();
 
   readyPromise = new Promise((resolve) => {
@@ -108,7 +114,9 @@ export async function ensureYouTubePlayer(callbacks = {}) {
             activeCallbacks.onEnded?.();
           }
         },
+        onAutoplayBlocked: () => activeCallbacks.onAutoplayBlocked?.(),
         onError: () => {
+          stopPolling();
           activeCallbacks.onBuffering?.(false);
           activeCallbacks.onError?.('This YouTube track cannot be embedded. Try another track.');
         },

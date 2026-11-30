@@ -1,3 +1,4 @@
+import { ModalSurface } from './ModalSurface.jsx';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Radio, LogIn, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -38,7 +39,7 @@ export function CreateRoomModal({ open, onClose, initialTrack = null }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <ModalSurface label="Create listening room" onClose={onClose} className="m-auto w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[16px] bg-[#111313] text-inherit backdrop:bg-black/75 backdrop:backdrop-blur-sm">
       <div className="w-full max-w-md bg-[#111313] border border-[#282D29] rounded-[16px] p-6 space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -50,6 +51,7 @@ export function CreateRoomModal({ open, onClose, initialTrack = null }) {
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close dialog"
             className="p-1.5 rounded-lg text-[#929891] hover:text-[#F5F6F2]"
           >
             <X className="w-4 h-4" />
@@ -58,10 +60,10 @@ export function CreateRoomModal({ open, onClose, initialTrack = null }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#929891] mb-1.5">
+            <label htmlFor="create-name" className="block text-xs font-medium text-[#929891] mb-1.5">
               Room Name
             </label>
-            <input
+            <input id="create-name"
               type="text"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
@@ -71,10 +73,10 @@ export function CreateRoomModal({ open, onClose, initialTrack = null }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#929891] mb-1.5">
+            <label htmlFor="create-display-name" className="block text-xs font-medium text-[#929891] mb-1.5">
               Your Display Name
             </label>
-            <input
+            <input id="create-display-name"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -113,7 +115,7 @@ export function CreateRoomModal({ open, onClose, initialTrack = null }) {
           </div>
         </form>
       </div>
-    </div>
+    </ModalSurface>
   );
 }
 
@@ -151,7 +153,7 @@ export function JoinRoomModal({ open, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <ModalSurface label="Join listening room" onClose={onClose} className="m-auto w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[16px] bg-[#111313] text-inherit backdrop:bg-black/75 backdrop:backdrop-blur-sm">
       <div className="w-full max-w-md bg-[#111313] border border-[#282D29] rounded-[16px] p-6 space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -163,6 +165,7 @@ export function JoinRoomModal({ open, onClose }) {
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close dialog"
             className="p-1.5 rounded-lg text-[#929891] hover:text-[#F5F6F2]"
           >
             <X className="w-4 h-4" />
@@ -171,10 +174,10 @@ export function JoinRoomModal({ open, onClose }) {
 
         <form onSubmit={handleJoin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#929891] mb-1.5">
+            <label htmlFor="join-id" className="block text-xs font-medium text-[#929891] mb-1.5">
               Room ID or Invite URL
             </label>
-            <input
+            <input id="join-id"
               type="text"
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
@@ -184,10 +187,10 @@ export function JoinRoomModal({ open, onClose }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#929891] mb-1.5">
+            <label htmlFor="join-display-name" className="block text-xs font-medium text-[#929891] mb-1.5">
               Display Name
             </label>
-            <input
+            <input id="join-display-name"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -216,7 +219,7 @@ export function JoinRoomModal({ open, onClose }) {
           </div>
         </form>
       </div>
-    </div>
+    </ModalSurface>
   );
 }
 
@@ -236,13 +239,14 @@ export function SettingsModal({ open, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <ModalSurface label="Settings and providers" onClose={onClose} className="m-auto w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[16px] bg-[#111313] text-inherit backdrop:bg-black/75 backdrop:backdrop-blur-sm">
       <div className="w-full max-w-md bg-[#111313] border border-[#282D29] rounded-[16px] p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-[#F5F6F2]">Settings & Providers</h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close dialog"
             className="p-1.5 rounded-lg text-[#929891] hover:text-[#F5F6F2]"
           >
             <X className="w-4 h-4" />
@@ -250,9 +254,9 @@ export function SettingsModal({ open, onClose }) {
         </div>
 
         <form onSubmit={handleSave} className="space-y-3">
-          <label className="block text-xs font-medium text-[#929891]">Display Name</label>
+          <label htmlFor="settings-display-name" className="block text-xs font-medium text-[#929891]">Display Name</label>
           <div className="flex gap-2">
-            <input
+            <input id="settings-display-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -295,6 +299,6 @@ export function SettingsModal({ open, onClose }) {
           ))}
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 }

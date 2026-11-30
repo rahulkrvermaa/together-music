@@ -85,7 +85,7 @@ export function SearchExplorePage({ onStartRoomWithTrack }) {
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[#929891] absolute left-4 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            type="text" aria-label="Search catalog"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

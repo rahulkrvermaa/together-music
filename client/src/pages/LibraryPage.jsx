@@ -196,6 +196,7 @@ export function LibraryPage({ onStartRoomWithTrack }) {
                 type="text"
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
+                aria-label="Playlist description"
                 placeholder='Describe a vibe, e.g. "chill Hindi evening" or "90s Punjabi workout"...'
                 className="flex-1 bg-[#181B19] border border-[#282D29] focus:border-[#C5F36A] rounded-[10px] px-3.5 py-2 text-xs text-[#F5F6F2] placeholder-[#929891] focus:outline-none"
               />
@@ -236,6 +237,7 @@ export function LibraryPage({ onStartRoomWithTrack }) {
               type="text"
               value={newPlaylistName}
               onChange={(e) => setNewPlaylistName(e.target.value)}
+              aria-label="New playlist name"
               placeholder="New playlist name..."
               className="flex-1 bg-[#111313] border border-[#282D29] focus:border-[#C5F36A] rounded-[10px] px-3.5 py-2 text-xs text-[#F5F6F2] placeholder-[#929891] focus:outline-none"
             />

@@ -168,7 +168,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
 
   if (!roomState) {
     return (
-      <div className="p-8 text-center text-sm text-[#929891]">
+      <div role="status" className="p-8 text-center text-sm text-[#929891]">
         Connecting to synchronized room <span className="text-[#C5F36A]">{roomId}</span>...
       </div>
     );
@@ -209,7 +209,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
               ID: {room.roomId}
             </span>
           </div>
-          <h1 className="text-2xl font-bold text-[#F5F6F2] tracking-tight">{room.name}</h1>
+          <h1 className="break-words text-2xl font-bold text-[#F5F6F2] tracking-tight">{room.name}</h1>
           <p className="text-xs text-[#929891]">
             Hosted by <span className="text-[#F5F6F2] font-medium">{hostListener?.displayName || 'Host'}</span>
             {isHost ? ' (You)' : ' • Listeners can add tracks to the shared queue'}
@@ -286,7 +286,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
       {/* Main Lounge Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left/Center: Stage + Shared Queue */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="min-w-0 lg:col-span-7 space-y-6">
           {/* Now Playing Stage */}
           <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-5 sm:p-6 space-y-5">
             {currentTrack ? (
@@ -309,7 +309,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                       {currentTrack.album} • {currentTrack.language}
                     </p>
 
-                    <div className="flex items-center gap-3 pt-2">
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
                       {isHost ? (
                         <>
                           <button
@@ -369,6 +369,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                 {/* Synced Timeline */}
                 <div className="space-y-1.5">
                   <input
+                    aria-label="Room playback position"
                     type="range"
                     min={0}
                     max={duration || 100}
@@ -553,7 +554,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
         </div>
 
         {/* Right Column: Listeners + Add to Queue */}
-        <div className="lg:col-span-5 space-y-6">
+        <div className="min-w-0 lg:col-span-5 space-y-6">
           {/* Room Vibe & Auto-DJ */}
           <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">

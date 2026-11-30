@@ -194,6 +194,11 @@ test('Co-host, host transfer, Auto-DJ settings, cloud library, and LRC parser', 
   assert.equal(settings.autoDj, true);
   assert.equal(settings.vibe, 'Punjabi');
 
+  const snapshot = await joinRoom({ roomId: created.room.roomId, user: cohost });
+  assert.deepEqual(snapshot.room.coHostIds, [cohost.userId]);
+  assert.equal(snapshot.room.autoDj, true);
+  assert.equal(snapshot.room.vibe, 'Punjabi');
+
   const transferred = await transferHost(created.room.roomId, cohost.userId);
   assert.equal(transferred.hostId, cohost.userId);
   assert.deepEqual(transferred.coHostIds, []);
@@ -202,6 +207,7 @@ test('Co-host, host transfer, Auto-DJ settings, cloud library, and LRC parser', 
     favourites: [MOCK_TRACK_1],
     playlists: [{ id: 'pl_1', name: 'Chill', tracks: [MOCK_TRACK_1] }],
   });
+  await createOrUpdateGuestSession('Renamed host', host);
   const lib = await getUserLibrary(host.userId);
   assert.equal(lib.favourites.length, 1);
   assert.equal(lib.playlists[0].name, 'Chill');

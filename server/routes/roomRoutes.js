@@ -1,3 +1,4 @@
+import { asyncRoute } from '../middleware/asyncRoute.js';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import {
@@ -12,12 +13,12 @@ import {
 
 const router = Router();
 
-router.get('/', getRooms);
-router.post('/', requireAuth, handleCreateRoom);
-router.get('/:roomId', handleGetRoom);
-router.post('/:roomId/join', requireAuth, handleJoinRoom);
-router.get('/:roomId/queue', handleGetQueue);
-router.post('/:roomId/queue', requireAuth, handleAddToQueue);
-router.delete('/:roomId/queue/:itemId', requireAuth, handleRemoveFromQueue);
+router.get('/', asyncRoute(getRooms));
+router.post('/', requireAuth, asyncRoute(handleCreateRoom));
+router.get('/:roomId', asyncRoute(handleGetRoom));
+router.post('/:roomId/join', requireAuth, asyncRoute(handleJoinRoom));
+router.get('/:roomId/queue', asyncRoute(handleGetQueue));
+router.post('/:roomId/queue', requireAuth, asyncRoute(handleAddToQueue));
+router.delete('/:roomId/queue/:itemId', requireAuth, asyncRoute(handleRemoveFromQueue));
 
 export default router;

@@ -1,3 +1,4 @@
+import { ModalSurface } from './ModalSurface.jsx';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -141,10 +142,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
       <div className="fixed bottom-[60px] lg:bottom-0 left-0 right-0 z-30 bg-[#111313]/95 backdrop-blur-md border-t border-[#282D29] px-3 sm:px-5 h-[68px] lg:h-[80px] flex items-center justify-between gap-3">
         {/* LEFT: Track Info */}
         <div
-          onClick={() => {
-            if (window.innerWidth < 1024 && track) setExpandedMobile(true);
-          }}
-          className="flex items-center gap-3 min-w-0 flex-1 lg:flex-none lg:w-[270px] cursor-pointer lg:cursor-default"
+          className="relative flex items-center gap-3 min-w-0 flex-1 lg:flex-none lg:w-[270px] cursor-pointer lg:cursor-default"
         >
           {track ? (
             <>
@@ -159,13 +157,15 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
                 </p>
                 <p className="text-[12px] text-[#929891] truncate">{track.artist}</p>
               </div>
+              <button type="button" aria-label="Expand player" onClick={() => setExpandedMobile(true)}
+                className="absolute inset-0 lg:hidden rounded-lg" />
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleFavourite(track);
                 }}
-                className={`hidden sm:inline-flex p-1.5 rounded-full transition-colors cursor-pointer ${
+                className={`relative hidden sm:inline-flex p-1.5 rounded-full transition-colors cursor-pointer ${
                   isFav ? 'text-[#C5F36A]' : 'text-[#929891] hover:text-[#F5F6F2]'
                 }`}
                 aria-label="Toggle favourite"
@@ -264,6 +264,9 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
 
         {/* MOBILE Mini Play/Pause */}
         <div className="flex lg:hidden items-center gap-2">
+          <button type="button" aria-label="Open queue" onClick={onToggleQueue} className="p-2 text-[#929891]">
+            <ListMusic className="w-5 h-5" />
+          </button>
           <button
             type="button"
             onClick={handlePlayPause}
@@ -345,7 +348,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
 
       {/* MOBILE EXPANDED FULL-SCREEN PLAYER */}
       {expandedMobile && track && (
-        <div className="fixed inset-0 z-50 bg-[#090A0A] flex flex-col justify-between p-6 lg:hidden">
+        <ModalSurface label="Now playing" onClose={() => setExpandedMobile(false)} className="w-screen max-w-full h-dvh max-h-dvh overflow-y-auto bg-[#090A0A] text-inherit flex flex-col justify-between gap-4 p-5">
           <div className="flex items-center justify-between">
             <button
               type="button"
@@ -360,6 +363,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
             </span>
             {activeRoomId ? (
               <Link
+                aria-label="Open listening room"
                 to={`/room/${activeRoomId}`}
                 onClick={() => setExpandedMobile(false)}
                 className="p-2 rounded-full bg-[#C5F36A]/15 text-[#C5F36A]"
@@ -402,6 +406,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
                 max={duration || 100}
                 step={0.5}
                 value={Math.min(currentTime, duration || 100)}
+                aria-label="Seek"
                 onChange={handleSeek}
                 disabled={!canControl}
                 className="together-range w-full h-1.5 rounded-full"
@@ -418,6 +423,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
             <div className="flex items-center justify-center gap-8">
               <button
                 type="button"
+                aria-label="Previous track"
                 onClick={handlePrev}
                 disabled={!canControl}
                 className="p-2 text-[#F5F6F2] disabled:opacity-30"
@@ -426,6 +432,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
               </button>
               <button
                 type="button"
+                aria-label={effectiveIsPlaying ? "Pause" : "Play"}
                 onClick={handlePlayPause}
                 disabled={!canControl}
                 className="w-16 h-16 rounded-full bg-[#C5F36A] text-[#090A0A] flex items-center justify-center disabled:opacity-40"
@@ -438,6 +445,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
               </button>
               <button
                 type="button"
+                aria-label="Next track"
                 onClick={handleNext}
                 disabled={!canControl}
                 className="p-2 text-[#F5F6F2] disabled:opacity-30"
@@ -453,6 +461,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
               type="range"
               min={0}
               max={1}
+              aria-label="Volume"
               step={0.02}
               value={isMuted ? 0 : volume}
               onChange={(e) => setVolume(Number(e.target.value))}
@@ -474,7 +483,7 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
               <span>{sleepMinutesLeft > 0 ? `${sleepMinutesLeft}m` : 'Sleep'}</span>
             </button>
           </div>
-        </div>
+        </ModalSurface>
       )}
     </>
   );

@@ -103,3 +103,12 @@ input[type='range'].together-range:focus::-webkit-slider-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #c5f36a;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  input[type='range'].together-range::-webkit-slider-thumb { opacity: 1; }
+}

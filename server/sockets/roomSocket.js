@@ -72,15 +72,49 @@ export function registerRoomSockets(io) {
     return next();
   });
 
+  const advancingRooms = new Set();
   io.on('connection', (socket) => {
+    let windowStart = Date.now();
+    let count = 0;
+    function onCommand(event, handler) {
+      socket.on(event, async (payload, ack) => {
+        const fail = (error) => {
+          if (typeof ack === 'function') ack({ ok: false, error });
+          else socket.emit('connection-error', { message: error });
+        };
+        if (Date.now() - windowStart >= 10000) {
+          windowStart = Date.now();
+          count = 0;
+        }
+        if (++count > 150) return fail('Room controls are busy. Try again shortly.');
+        if (!['sync:ping', 'create-room', 'join-room'].includes(event) &&
+            !socket.activeRooms.has(payload?.roomId)) return fail('Join the room first.');
+        try {
+          if (event === 'host-next') {
+            if (advancingRooms.has(payload.roomId)) return fail('Track change in progress.');
+            advancingRooms.add(payload.roomId);
+            try {
+              await handler(payload, ack);
+            } finally {
+              advancingRooms.delete(payload.roomId);
+            }
+          } else {
+            await handler(payload ?? {}, ack);
+          }
+        } catch {
+          fail('The room request could not be completed.');
+        }
+      });
+    }
+
     // Clock offset ping/pong
-    socket.on('sync:ping', (clientTime, ack) => {
+    onCommand('sync:ping', (clientTime, ack) => {
       if (typeof ack === 'function') {
         ack({ clientTime, serverTime: Date.now() });
       }
     });
 
-    socket.on('create-room', async ({ name, isPrivate, initialTrackId } = {}, ack) => {
+    onCommand('create-room', async ({ name, isPrivate, initialTrackId } = {}, ack) => {
       try {
         const initialTrack = initialTrackId ? await resolveTrackById(initialTrackId) : null;
         const state = await createRoom({
@@ -101,7 +135,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('join-room', async ({ roomId } = {}, ack) => {
+    onCommand('join-room', async ({ roomId } = {}, ack) => {
       try {
         if (!isValidRoomId(roomId)) {
           const msg = 'Invalid room ID format.';
@@ -144,7 +178,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('leave-room', async ({ roomId } = {}) => {
+    onCommand('leave-room', async ({ roomId } = {}) => {
       if (!roomId) return;
       socket.leave(roomId);
       socket.activeRooms.delete(roomId);
@@ -160,7 +194,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('request-room-state', async ({ roomId } = {}, ack) => {
+    onCommand('request-room-state', async ({ roomId } = {}, ack) => {
       try {
         if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
           if (typeof ack === 'function') ack({ ok: false, error: 'Join the room first.' });
@@ -179,7 +213,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('add-to-queue', async ({ roomId, trackId } = {}, ack) => {
+    onCommand('add-to-queue', async ({ roomId, trackId } = {}, ack) => {
       try {
         const state = await getRoomState(roomId);
         if (!state) {
@@ -199,7 +233,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('remove-from-queue', async ({ roomId, itemId } = {}, ack) => {
+    onCommand('remove-from-queue', async ({ roomId, itemId } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       const targetItem = state.queue.find((q) => q.itemId === itemId);
@@ -214,7 +248,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, queue });
     });
 
-    socket.on('request-play', async ({ roomId, trackId } = {}, ack) => {
+    onCommand('request-play', async ({ roomId, trackId } = {}, ack) => {
       try {
         if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
           if (typeof ack === 'function') ack({ ok: false, error: 'Not in room.' });
@@ -249,7 +283,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('host-respond-request', async ({ roomId, requestId, approve } = {}, ack) => {
+    onCommand('host-respond-request', async ({ roomId, requestId, approve } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -288,7 +322,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true });
     });
 
-    socket.on('reorder-queue', async ({ roomId, orderedItemIds } = {}, ack) => {
+    onCommand('reorder-queue', async ({ roomId, orderedItemIds } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -301,7 +335,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, queue });
     });
 
-    socket.on('host-play', async ({ roomId, trackId, position } = {}, ack) => {
+    onCommand('host-play', async ({ roomId, trackId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -366,7 +400,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, playback: updated.playback });
     });
 
-    socket.on('host-pause', async ({ roomId, position } = {}, ack) => {
+    onCommand('host-pause', async ({ roomId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -394,7 +428,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, playback: updated.playback });
     });
 
-    socket.on('host-seek', async ({ roomId, position } = {}, ack) => {
+    onCommand('host-seek', async ({ roomId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -419,7 +453,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, playback: updated.playback });
     });
 
-    socket.on('host-next', async ({ roomId, autoAdvance = false } = {}, ack) => {
+    onCommand('host-next', async ({ roomId, autoAdvance = false, revision } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -428,6 +462,10 @@ export function registerRoomSockets(io) {
         return;
       }
 
+      if (autoAdvance && revision != null && revision !== state.room.playback.revision) {
+        if (typeof ack === 'function') ack({ ok: true });
+        return;
+      }
       if (state.currentTrack?.id) {
         recordRoomTrack(roomId, state.currentTrack.id);
         pushRoomHistory(roomId, state.currentTrack);
@@ -487,7 +525,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, track: nextTrack });
     });
 
-    socket.on('host-prev', async ({ roomId } = {}, ack) => {
+    onCommand('host-prev', async ({ roomId } = {}, ack) => {
       try {
         const state = await getRoomState(roomId, resolveTrackById);
         if (!state) return;
@@ -527,7 +565,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('host-close-room', async ({ roomId } = {}, ack) => {
+    onCommand('host-close-room', async ({ roomId } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       if (state.room.hostId !== socket.user.userId) {
@@ -541,7 +579,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true });
     });
 
-    socket.on('host-set-cohost', async ({ roomId, targetUserId, enabled } = {}, ack) => {
+    onCommand('host-set-cohost', async ({ roomId, targetUserId, enabled } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       if (state.room.hostId !== socket.user.userId) {
@@ -561,7 +599,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, coHostIds });
     });
 
-    socket.on('host-transfer', async ({ roomId, newHostId } = {}, ack) => {
+    onCommand('host-transfer', async ({ roomId, newHostId } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       if (state.room.hostId !== socket.user.userId) {
@@ -582,7 +620,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, ...roles });
     });
 
-    socket.on('host-update-settings', async ({ roomId, autoDj, vibe } = {}, ack) => {
+    onCommand('host-update-settings', async ({ roomId, autoDj, vibe } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
       if (!hasRoomControl(state.room, socket.user.userId)) {
@@ -595,7 +633,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, ...settings });
     });
 
-    socket.on('host-kick', async ({ roomId, targetUserId } = {}, ack) => {
+    onCommand('host-kick', async ({ roomId, targetUserId } = {}, ack) => {
       try {
         const state = await getRoomState(roomId);
         if (!state) return;
@@ -632,7 +670,7 @@ export function registerRoomSockets(io) {
       }
     });
 
-    socket.on('room-chat', ({ roomId, text } = {}, ack) => {
+    onCommand('room-chat', ({ roomId, text } = {}, ack) => {
       if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
         if (typeof ack === 'function') ack({ ok: false, error: 'Not in room.' });
         return;
@@ -657,7 +695,7 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, message: msg });
     });
 
-    socket.on('room-reaction', ({ roomId, emoji } = {}) => {
+    onCommand('room-reaction', ({ roomId, emoji } = {}) => {
       if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) return;
       const allowed = new Set(['🔥', '❤️', '🎵', '👏', '🎉', '😍']);
       if (!allowed.has(emoji)) return;

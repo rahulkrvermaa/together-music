@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, LogIn, Radio } from 'lucide-react';
+import { Search, Plus, LogIn, Radio, Settings } from 'lucide-react';
 import { getGreeting } from '../utils/format.js';
 import { TogetherLogo } from './TogetherLogo.jsx';
 
-export function TopBar({ onOpenCreateRoom, onOpenJoinRoom }) {
+export function TopBar({ onOpenCreateRoom, onOpenJoinRoom, onOpenSettings }) {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
 
@@ -27,11 +27,11 @@ export function TopBar({ onOpenCreateRoom, onOpenJoinRoom }) {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 max-w-md">
+        <form onSubmit={handleSubmit} className="flex-1 min-w-0 max-w-md">
           <div className="relative">
             <Search className="w-4 h-4 text-[#929891] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="text"
+              type="text" aria-label="Search music"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search songs, artists, albums, languages..."
@@ -40,7 +40,10 @@ export function TopBar({ onOpenCreateRoom, onOpenJoinRoom }) {
           </div>
         </form>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button type="button" aria-label="Settings" onClick={onOpenSettings} className="lg:hidden p-2 text-[#929891]">
+            <Settings className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={onOpenJoinRoom}
@@ -52,7 +55,7 @@ export function TopBar({ onOpenCreateRoom, onOpenJoinRoom }) {
           </button>
           <button
             type="button"
-            onClick={onOpenCreateRoom}
+            onClick={onOpenCreateRoom} aria-label="Create room"
             className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] text-[#090A0A] text-[13px] font-semibold transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />

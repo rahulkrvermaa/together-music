@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { nanoid } from 'nanoid';
-import { isDbConnected } from '../config/db.js';
+import { usePersistentStore } from '../config/db.js';
 import { UserModel } from '../models/User.js';
 import { RoomModel } from '../models/Room.js';
 import { QueueItemModel } from '../models/QueueItem.js';
@@ -22,7 +22,7 @@ export async function createOrUpdateGuestSession(displayName, existingUser = nul
   const token = signSessionToken({ userId, displayName: cleanName, iat: Date.now() });
   const sessionTokenHash = hashToken(token);
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await UserModel.findOneAndUpdate(
       { userId },
       { userId, username: cleanName, avatar, sessionTokenHash, lastSeenAt: new Date() },
@@ -30,6 +30,7 @@ export async function createOrUpdateGuestSession(displayName, existingUser = nul
     );
   } else {
     mem.users.set(userId, {
+      ...mem.users.get(userId),
       userId,
       username: cleanName,
       avatar,
@@ -68,7 +69,7 @@ export async function createRoom({ name, isPrivate = false, hostUser, initialTra
     updatedAt: now,
   };
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await RoomModel.create({
       roomId: roomDoc.roomId,
       name: roomDoc.name,
@@ -112,7 +113,7 @@ export async function createRoom({ name, isPrivate = false, hostUser, initialTra
 }
 
 export async function listPublicRooms() {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const rooms = await RoomModel.find({ isActive: true, isPrivate: false })
       .sort({ updatedAt: -1 })
       .limit(20)
@@ -141,7 +142,7 @@ export async function getRoomState(roomId, trackResolver = null) {
   let queue;
   let listeners;
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     room = await RoomModel.findOne({ roomId, isActive: true }).lean();
     if (!room) return null;
     queue = await QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
@@ -164,6 +165,9 @@ export async function getRoomState(roomId, trackResolver = null) {
       roomId: room.roomId,
       name: room.name,
       hostId: room.hostId,
+      coHostIds: room.coHostIds || [],
+      autoDj: Boolean(room.autoDj),
+      vibe: room.vibe || 'Hindi Bollywood',
       isPrivate: room.isPrivate,
       currentTrackId: room.currentTrackId,
       playback: room.playback,
@@ -191,7 +195,7 @@ export async function joinRoom({ roomId, user }) {
     joinedAt: now,
   };
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await ListenerModel.findOneAndUpdate(
       { roomId, userId: user.userId },
       listenerData,
@@ -213,7 +217,7 @@ export async function joinRoom({ roomId, user }) {
 }
 
 export async function setListenerConnected(roomId, userId, isConnected) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await ListenerModel.updateOne({ roomId, userId }, { isConnected });
   } else {
     const lMap = mem.listeners.get(roomId);
@@ -227,7 +231,7 @@ export async function setListenerConnected(roomId, userId, isConnected) {
 export async function addToQueue({ roomId, track, user }) {
   const itemId = `qi_${nanoid(10)}`;
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
     if (existing) {
       return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
@@ -284,7 +288,7 @@ export async function addToQueue({ roomId, track, user }) {
 }
 
 export async function removeFromQueue({ roomId, itemId }) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -316,7 +320,7 @@ export async function removeFromQueue({ roomId, itemId }) {
 export async function reorderQueue({ roomId, orderedItemIds }) {
   if (!Array.isArray(orderedItemIds)) return null;
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -361,22 +365,18 @@ export async function reorderQueue({ roomId, orderedItemIds }) {
 }
 
 export async function updatePlayback(roomId, playbackPatch, currentTrack = undefined) {
-  if (isDbConnected()) {
-    const room = await RoomModel.findOne({ roomId, isActive: true });
-    if (!room) return null;
-    room.playback = {
-      status: playbackPatch.status ?? room.playback.status,
-      trackId: playbackPatch.trackId !== undefined ? playbackPatch.trackId : room.playback.trackId,
-      position: playbackPatch.position ?? room.playback.position,
-      startedAt: playbackPatch.startedAt ?? room.playback.startedAt,
-      revision: (room.playback.revision || 0) + 1,
-    };
-    if (playbackPatch.trackId !== undefined) {
-      room.currentTrackId = playbackPatch.trackId;
+  if (usePersistentStore()) {
+    const fields = {};
+    for (const key of ['status', 'trackId', 'position', 'startedAt']) {
+      if (playbackPatch[key] !== undefined) fields[`playback.${key}`] = playbackPatch[key];
     }
-    room.updatedAt = new Date();
-    await room.save();
-    return { playback: room.playback.toObject(), currentTrack };
+    if (playbackPatch.trackId !== undefined) fields.currentTrackId = playbackPatch.trackId;
+    const room = await RoomModel.findOneAndUpdate(
+      { roomId, isActive: true },
+      { $set: fields, $inc: { 'playback.revision': 1 } },
+      { new: true }
+    ).lean();
+    return room ? { playback: room.playback, currentTrack } : null;
   }
 
   const room = mem.rooms.get(roomId);
@@ -399,7 +399,7 @@ export async function updatePlayback(roomId, playbackPatch, currentTrack = undef
 }
 
 export async function popNextFromQueue(roomId) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const first = await QueueItemModel.findOne({ roomId }).sort({ position: 1 }).lean();
     if (!first) return { nextItem: null, queue: [] };
     const queue = await removeFromQueue({ roomId, itemId: first.itemId });
@@ -417,18 +417,19 @@ export async function popNextFromQueue(roomId) {
 }
 
 export async function closeRoom(roomId) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await RoomModel.updateOne({ roomId }, { isActive: false, updatedAt: new Date() });
   } else {
-    const room = mem.rooms.get(roomId);
-    if (room) room.isActive = false;
+    mem.rooms.delete(roomId);
+    mem.queues.delete(roomId);
+    mem.listeners.delete(roomId);
   }
 }
 
 export async function cleanupStaleRooms(maxAgeMs = 1000 * 60 * 60 * 12) {
   const cutoff = new Date(Date.now() - maxAgeMs);
   const deactivatedIds = [];
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const stale = await RoomModel.find(
       { isActive: true, updatedAt: { $lt: cutoff } },
       { roomId: 1 }
@@ -443,7 +444,7 @@ export async function cleanupStaleRooms(maxAgeMs = 1000 * 60 * 60 * 12) {
   } else {
     for (const room of mem.rooms.values()) {
       if (room.isActive && room.updatedAt < cutoff) {
-        room.isActive = false;
+        mem.rooms.delete(room.roomId);
         deactivatedIds.push(room.roomId);
         mem.queues.delete(room.roomId);
         mem.listeners.delete(room.roomId);
@@ -454,7 +455,7 @@ export async function cleanupStaleRooms(maxAgeMs = 1000 * 60 * 60 * 12) {
 }
 
 export async function setCoHost(roomId, targetUserId, enabled) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const update = enabled
       ? { $addToSet: { coHostIds: targetUserId }, $set: { updatedAt: new Date() } }
       : { $pull: { coHostIds: targetUserId }, $set: { updatedAt: new Date() } };
@@ -472,7 +473,7 @@ export async function setCoHost(roomId, targetUserId, enabled) {
 }
 
 export async function transferHost(roomId, newHostId) {
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const room = await RoomModel.findOneAndUpdate(
       { roomId, isActive: true },
       { $set: { hostId: newHostId, updatedAt: new Date() }, $pull: { coHostIds: newHostId } },
@@ -493,7 +494,7 @@ export async function updateRoomSettings(roomId, { autoDj, vibe } = {}) {
   if (typeof autoDj === 'boolean') patch.autoDj = autoDj;
   if (typeof vibe === 'string' && vibe.trim()) patch.vibe = vibe.trim().slice(0, 60);
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const room = await RoomModel.findOneAndUpdate(
       { roomId, isActive: true },
       { $set: patch },
@@ -511,7 +512,7 @@ export async function updateRoomSettings(roomId, { autoDj, vibe } = {}) {
 
 export async function getUserLibrary(userId) {
   if (!userId) return { favourites: [], playlists: [] };
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     const user = await UserModel.findOne({ userId }).lean();
     return {
       favourites: Array.isArray(user?.favourites) ? user.favourites : [],
@@ -530,7 +531,7 @@ export async function saveUserLibrary(userId, { favourites, playlists }) {
   const safeFavs = Array.isArray(favourites) ? favourites.slice(0, 200) : [];
   const safePlaylists = Array.isArray(playlists) ? playlists.slice(0, 50) : [];
 
-  if (isDbConnected()) {
+  if (usePersistentStore()) {
     await UserModel.findOneAndUpdate(
       { userId },
       {

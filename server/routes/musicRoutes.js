@@ -1,3 +1,4 @@
+import { asyncRoute } from '../middleware/asyncRoute.js';
 import { Router } from 'express';
 import { musicSearchLimiter } from '../middleware/auth.js';
 import {
@@ -15,15 +16,15 @@ import {
 
 const router = Router();
 
-router.get('/providers', getProvidersStatus);
-router.get('/search', musicSearchLimiter, searchMusic);
-router.get('/recommendations', musicSearchLimiter, getRecommendations);
-router.post('/playlist-generate', musicSearchLimiter, generateSmartPlaylist);
-router.get('/albums', getAlbums);
-router.get('/artists', getArtists);
-router.get('/lyrics', getLyrics);
-router.post('/lyrics/translate', translateLyricsHandler);
-router.get('/track/:trackId', getTrackDetails);
-router.get('/fallback-stream/:trackId', streamFallbackTrack);
+router.get('/providers', asyncRoute(getProvidersStatus));
+router.get('/search', musicSearchLimiter, asyncRoute(searchMusic));
+router.get('/recommendations', musicSearchLimiter, asyncRoute(getRecommendations));
+router.post('/playlist-generate', musicSearchLimiter, asyncRoute(generateSmartPlaylist));
+router.get('/albums', asyncRoute(getAlbums));
+router.get('/artists', asyncRoute(getArtists));
+router.get('/lyrics', asyncRoute(getLyrics));
+router.post('/lyrics/translate', asyncRoute(translateLyricsHandler));
+router.get('/track/:trackId', asyncRoute(getTrackDetails));
+router.get('/fallback-stream/:trackId', asyncRoute(streamFallbackTrack));
 
 export default router;

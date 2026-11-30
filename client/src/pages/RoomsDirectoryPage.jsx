@@ -10,11 +10,12 @@ export function RoomsDirectoryPage({ onOpenCreateRoom, onOpenJoinRoom }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [error, setError] = useState(false);
   const fetchRooms = useCallback(() => {
     api
       .get('/rooms')
-      .then(({ data }) => setRooms(data.rooms || []))
-      .catch(() => {})
+      .then(({ data }) => { setRooms(data.rooms || []); setError(false); })
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -58,7 +59,11 @@ export function RoomsDirectoryPage({ onOpenCreateRoom, onOpenJoinRoom }) {
       </div>
 
       {loading ? (
-        <p className="text-xs text-[#929891]">Loading active rooms...</p>
+        <div role="status" aria-label="Loading active rooms" className="grid md:grid-cols-2 gap-4 animate-pulse">
+          {[0, 1].map((key) => <div key={key} className="h-20 rounded-[14px] bg-[#181B19]" />)}
+        </div>
+      ) : error ? (
+        <p role="alert" className="text-sm">Could not load rooms. <button className="underline" onClick={fetchRooms}>Retry</button></p>
       ) : rooms.length === 0 ? (
         <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-10 text-center space-y-3">
           <Radio className="w-8 h-8 text-[#C5F36A] mx-auto" />

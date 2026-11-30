@@ -116,11 +116,10 @@ export function useMusicRoom(roomId) {
           setCurrentTime(pos);
           try {
             await audio.play();
-            setAutoplayBlocked(false);
           } catch (err) {
             if (err.name === 'NotAllowedError') {
               setAutoplayBlocked(true);
-            } else {
+            } else if (err.name !== 'AbortError') {
               setAudioError('Synchronized playback failed: ' + err.message);
             }
           }
@@ -134,7 +133,7 @@ export function useMusicRoom(roomId) {
           }
           setCurrentTime(Math.max(0, playback.position || 0));
           scheduledTimerRef.current = setTimeout(() => {
-            startAudio(playback.position || 0);
+            startAudio((playback.position || 0) + Math.max(0, (Date.now() + clockOffsetRef.current - playback.startedAt) / 1000));
           }, delayMs);
         } else {
           const elapsedSec = Math.max(0, (estimatedServerNow - playback.startedAt) / 1000);
@@ -155,6 +154,9 @@ export function useMusicRoom(roomId) {
     setIsRoomMode(true);
     setError(null);
     setRoomClosed(false);
+    setRoomState(null);
+    setMessages([]);
+    setSongRequests([]);
 
     const socket = getSocket(token);
     if (!socket.connected) {
@@ -186,11 +188,14 @@ export function useMusicRoom(roomId) {
     };
 
     const onRoomState = (state) => {
+      if (state.room.roomId !== roomId || state.room.playback?.revision < lastAppliedRevisionRef.current) return;
+      setError(null);
       setRoomState(state);
       applyServerPlayback(state.room.playback, state.currentTrack, { force: true });
     };
 
-    const onPlaybackUpdated = ({ playback, currentTrack }) => {
+    const onPlaybackUpdated = ({ roomId: eventRoom, playback, currentTrack }) => {
+      if (eventRoom !== roomId || playback.revision < lastAppliedRevisionRef.current) return;
       setRoomState((prev) =>
         prev
           ? {
@@ -203,7 +208,8 @@ export function useMusicRoom(roomId) {
       applyServerPlayback(playback, currentTrack);
     };
 
-    const onTrackChanged = ({ track, playback }) => {
+    const onTrackChanged = ({ roomId: eventRoom, track, playback }) => {
+      if (eventRoom !== roomId || playback.revision < lastAppliedRevisionRef.current) return;
       setRoomState((prev) =>
         prev
           ? {
@@ -237,6 +243,8 @@ export function useMusicRoom(roomId) {
     };
 
     const onRoomClosed = () => {
+      clearTimeout(scheduledTimerRef.current);
+      playbackRef.current = null;
       setRoomClosed(true);
       if (audioRef.current) audioRef.current.pause();
     };
@@ -257,8 +265,7 @@ export function useMusicRoom(roomId) {
 
     const onKicked = () => {
       setError('You were removed from this listening room by the host.');
-      setRoomClosed(true);
-      audioRef.current?.pause();
+      onRoomClosed();
     };
 
     const onReaction = (rx) => {
@@ -295,6 +302,7 @@ export function useMusicRoom(roomId) {
     };
 
     socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectionError);
     socket.on('disconnect', onDisconnect);
     socket.on('room-state', onRoomState);
     socket.on('playback-updated', onPlaybackUpdated);
@@ -325,6 +333,7 @@ export function useMusicRoom(roomId) {
     const driftInterval = setInterval(() => {
       const pb = playbackRef.current;
       const audio = audioRef.current;
+      if (!socket.connected) return;
       if (!pb || pb.status !== 'playing' || !audio || audio.paused) return;
       const estServerNow = Date.now() + clockOffsetRef.current;
       const expectedPos = (pb.position || 0) + Math.max(0, (estServerNow - pb.startedAt) / 1000);
@@ -338,8 +347,13 @@ export function useMusicRoom(roomId) {
       clearInterval(clockInterval);
       clearInterval(driftInterval);
       if (scheduledTimerRef.current) clearTimeout(scheduledTimerRef.current);
-      socket.emit('leave-room', { roomId });
+      if (socket.connected) socket.emit('leave-room', { roomId });
+      audioRef.current?.pause();
+      lastAppliedRevisionRef.current = 0;
+      currentTrackRef.current = null;
+      playbackRef.current = null;
       socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectionError);
       socket.off('disconnect', onDisconnect);
       socket.off('room-state', onRoomState);
       socket.off('playback-updated', onPlaybackUpdated);
@@ -365,7 +379,10 @@ export function useMusicRoom(roomId) {
     return new Promise((resolve) => {
       const token = localStorage.getItem('together_token');
       const socket = getSocket(token);
-      socket.emit(event, payload, (res) => resolve(res || { ok: true }));
+      if (!socket.connected) return resolve({ ok: false, error: 'Room disconnected.' });
+      socket.timeout(15000).emit(event, payload, (err, res) =>
+        resolve(err ? { ok: false, error: 'Room request timed out.' } : res || { ok: true })
+      );
     });
   }, []);
 
@@ -376,7 +393,7 @@ export function useMusicRoom(roomId) {
     if (!onRoomTrackEndedRef) return;
     onRoomTrackEndedRef.current = () => {
       if (isHostRef.current && roomId) {
-        emitAck('host-next', { roomId, autoAdvance: true });
+        emitAck('host-next', { roomId, autoAdvance: true, revision: playbackRef.current?.revision });
       }
     };
     return () => {

@@ -28,12 +28,13 @@ function AppShell() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#090A0A] text-[#F5F6F2]">
+    <div className="h-dvh w-full overflow-hidden flex flex-col bg-[#090A0A] text-[#F5F6F2]">
       <div className="flex-1 flex min-h-0 pb-[128px] lg:pb-[80px]">
         <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <TopBar
+            onOpenSettings={() => setSettingsOpen(true)}
             onOpenCreateRoom={() => openCreateWithTrack(null)}
             onOpenJoinRoom={() => setJoinOpen(true)}
           />

@@ -1,3 +1,4 @@
+import { ModalSurface } from './ModalSurface.jsx';
 import React from 'react';
 import { X, Play, Plus, Sparkles, ListMusic } from 'lucide-react';
 import { useMusic } from '../context/MusicContext.jsx';
@@ -18,7 +19,7 @@ export function QueueDrawer({ open, onClose, roomContext }) {
   const upNext = isRoomMode ? roomQueue.map((q) => q.track) : soloQueue;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
+    <ModalSurface label="Queue" onClose={onClose} className="ml-auto w-full max-w-sm h-dvh max-h-dvh bg-[#111313] text-inherit backdrop:bg-black/60">
       <div className="w-full max-w-sm bg-[#111313] border-l border-[#282D29] h-full flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#282D29]">
           <div className="flex items-center gap-2">
@@ -137,6 +138,6 @@ export function QueueDrawer({ open, onClose, roomContext }) {
           </div>
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 }

@@ -251,11 +251,12 @@ export function streamFallbackTrack(req, res) {
 
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-    if (!match) {
+    if (!match || (!match[1] && !match[2])) {
       return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
     }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    const suffix = !match[1];
+    const start = suffix ? Math.max(0, total - Number(match[2])) : Number(match[1]);
+    const end = !suffix && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
     if (start >= total || start > end) {
       return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
     }
