@@ -44,6 +44,10 @@ app.use(
 app.use(express.json({ limit: '256kb' }));
 app.use('/api', apiLimiter);
 
+app.get('/', (_req, res) => {
+  res.json({ ok: true, service: 'together-server', health: '/api/health' });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'together-server', timestamp: Date.now() });
 });
