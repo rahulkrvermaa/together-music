@@ -14,6 +14,7 @@ import {
 import { resolveTrackById } from '../controllers/musicController.js';
 
 const PLAYBACK_LEAD_MS = 250;
+const roomRequests = new Map(); // roomId -> Array<{ requestId, track, requestedBy, requestedByName, timestamp }>
 
 function computeServerPosition(playback) {
   if (!playback) return 0;
@@ -89,6 +90,10 @@ export function registerRoomSockets(io) {
         socket.activeRooms.add(roomId);
         socket.emit('room-joined', state);
         socket.emit('room-state', state);
+        socket.emit('song-requests-updated', {
+          roomId,
+          requests: roomRequests.get(roomId) || [],
+        });
         socket.to(roomId).emit('listener-joined', {
           roomId,
           listener: state.listeners.find((l) => l.userId === socket.user.userId),
@@ -153,14 +158,90 @@ export function registerRoomSockets(io) {
     socket.on('remove-from-queue', async ({ roomId, itemId } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can remove songs from the queue.' });
-        if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
+      const targetItem = state.queue.find((q) => q.itemId === itemId);
+      const isOwner = targetItem && targetItem.addedBy === socket.user.userId;
+      if (state.room.hostId !== socket.user.userId && !isOwner) {
+        socket.emit('connection-error', { message: 'Only the host or the person who added this song can remove it.' });
+        if (typeof ack === 'function') ack({ ok: false, error: 'Permission required.' });
         return;
       }
       const queue = await removeFromQueue({ roomId, itemId });
       io.to(roomId).emit('queue-updated', { roomId, queue });
       if (typeof ack === 'function') ack({ ok: true, queue });
+    });
+
+    socket.on('request-play', async ({ roomId, trackId } = {}, ack) => {
+      try {
+        if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Not in room.' });
+          return;
+        }
+        const track = await resolveTrackById(trackId);
+        if (!track) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Track not found.' });
+          return;
+        }
+        const list = roomRequests.get(roomId) || [];
+        const duplicate = list.find(
+          (r) => r.track.id === track.id && r.requestedBy === socket.user.userId
+        );
+        if (duplicate) {
+          if (typeof ack === 'function') ack({ ok: true, requests: list });
+          return;
+        }
+        const reqItem = {
+          requestId: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          track,
+          requestedBy: socket.user.userId,
+          requestedByName: socket.user.displayName,
+          timestamp: Date.now(),
+        };
+        const updated = [...list.slice(-19), reqItem];
+        roomRequests.set(roomId, updated);
+        io.to(roomId).emit('song-requests-updated', { roomId, requests: updated });
+        if (typeof ack === 'function') ack({ ok: true, request: reqItem });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host-respond-request', async ({ roomId, requestId, approve } = {}, ack) => {
+      const state = await getRoomState(roomId, resolveTrackById);
+      if (!state) return;
+      if (state.room.hostId !== socket.user.userId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
+        return;
+      }
+      const list = roomRequests.get(roomId) || [];
+      const reqItem = list.find((r) => r.requestId === requestId);
+      const remaining = list.filter((r) => r.requestId !== requestId);
+      roomRequests.set(roomId, remaining);
+      io.to(roomId).emit('song-requests-updated', { roomId, requests: remaining });
+
+      if (approve && reqItem) {
+        const updated = await updatePlayback(
+          roomId,
+          {
+            status: 'playing',
+            trackId: reqItem.track.id,
+            position: 0,
+            startedAt: Date.now() + PLAYBACK_LEAD_MS,
+          },
+          reqItem.track
+        );
+        io.to(roomId).emit('track-changed', {
+          roomId,
+          track: reqItem.track,
+          playback: updated.playback,
+        });
+        io.to(roomId).emit('playback-updated', {
+          roomId,
+          playback: updated.playback,
+          currentTrack: reqItem.track,
+          serverTime: Date.now(),
+        });
+      }
+      if (typeof ack === 'function') ack({ ok: true });
     });
 
     socket.on('reorder-queue', async ({ roomId, orderedItemIds } = {}, ack) => {
@@ -351,6 +432,7 @@ export function registerRoomSockets(io) {
         return;
       }
       await closeRoom(roomId);
+      roomRequests.delete(roomId);
       io.to(roomId).emit('room-closed', { roomId });
       io.emit('rooms-updated');
       if (typeof ack === 'function') ack({ ok: true });

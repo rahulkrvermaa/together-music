@@ -21,6 +21,7 @@ export function useMusicRoom(roomId) {
   const [roomClosed, setRoomClosed] = useState(false);
   const [messages, setMessages] = useState([]);
   const [reactions, setReactions] = useState([]);
+  const [songRequests, setSongRequests] = useState([]);
 
   const clockOffsetRef = useRef(0);
   const scheduledTimerRef = useRef(null);
@@ -202,6 +203,10 @@ export function useMusicRoom(roomId) {
       }, 3000);
     };
 
+    const onSongRequestsUpdated = ({ requests }) => {
+      setSongRequests(Array.isArray(requests) ? requests : []);
+    };
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('room-state', onRoomState);
@@ -214,6 +219,7 @@ export function useMusicRoom(roomId) {
     socket.on('connection-error', onConnectionError);
     socket.on('room-chat-message', onChatMessage);
     socket.on('room-reaction', onReaction);
+    socket.on('song-requests-updated', onSongRequestsUpdated);
 
     if (socket.connected) {
       onConnect();
@@ -247,6 +253,7 @@ export function useMusicRoom(roomId) {
       socket.off('connection-error', onConnectionError);
       socket.off('room-chat-message', onChatMessage);
       socket.off('room-reaction', onReaction);
+      socket.off('song-requests-updated', onSongRequestsUpdated);
       setIsRoomMode(false);
       setActiveRoomId(null);
     };
@@ -269,6 +276,10 @@ export function useMusicRoom(roomId) {
     roomClosed,
     messages,
     reactions,
+    songRequests,
+    requestPlay: (trackId) => emitAck('request-play', { roomId, trackId }),
+    respondSongRequest: (requestId, approve) =>
+      emitAck('host-respond-request', { roomId, requestId, approve }),
     sendChat: (text) => emitAck('room-chat', { roomId, text }),
     sendReaction: (emoji) => {
       const token = localStorage.getItem('together_token');

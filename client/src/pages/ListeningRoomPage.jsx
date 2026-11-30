@@ -19,6 +19,8 @@ import {
   RefreshCw,
   Send,
   MessageCircle,
+  X,
+  Hand,
 } from 'lucide-react';
 import { useMusicRoom } from '../hooks/useMusicRoom.js';
 import { useMusic } from '../context/MusicContext.jsx';
@@ -30,6 +32,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
   const { roomId } = useParams();
   const navigate = useNavigate();
   const {
+    user,
     tracks,
     recommendations,
     isPlaying,
@@ -49,6 +52,9 @@ export function ListeningRoomPage({ onRoomContextChange }) {
     roomClosed,
     messages,
     reactions,
+    songRequests,
+    requestPlay,
+    respondSongRequest,
     sendChat,
     sendReaction,
     hostPlay,
@@ -363,14 +369,76 @@ export function ListeningRoomPage({ onRoomContextChange }) {
             )}
           </div>
 
+          {/* Song Requests (when any pending) */}
+          {songRequests.length > 0 && (
+            <div className="bg-[#111313] border border-[#C5F36A]/35 rounded-[16px] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-semibold text-[#F5F6F2] flex items-center gap-2">
+                  <Hand className="w-4 h-4 text-[#C5F36A]" />
+                  <span>Song Requests ({songRequests.length})</span>
+                </h3>
+                <span className="text-[11px] text-[#929891]">
+                  {isHost ? 'Approve to play now' : 'Waiting for host'}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {songRequests.map((reqItem) => (
+                  <div
+                    key={reqItem.requestId}
+                    className="flex items-center gap-3 p-2.5 rounded-[10px] bg-[#181B19] border border-[#282D29]/70"
+                  >
+                    <ArtworkImage
+                      src={reqItem.track.artworkUrl}
+                      alt={reqItem.track.title}
+                      className="w-10 h-10 rounded-[6px] object-cover shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-[#F5F6F2] truncate">
+                        {reqItem.track.title}
+                      </p>
+                      <p className="text-[11.5px] text-[#929891] truncate">
+                        Requested by {reqItem.requestedByName}
+                      </p>
+                    </div>
+                    {isHost ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => respondSongRequest(reqItem.requestId, true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] text-[#090A0A] text-[11px] font-semibold cursor-pointer"
+                          title="Play requested song"
+                        >
+                          <Play className="w-3 h-3 fill-current" />
+                          <span>Play</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => respondSongRequest(reqItem.requestId, false)}
+                          className="p-1.5 rounded-full bg-[#111313] hover:bg-[#2A1818] text-[#929891] hover:text-[#F26B6B] border border-[#282D29] cursor-pointer"
+                          title="Dismiss request"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-[#111313] border border-[#282D29] text-[11px] text-[#929891] shrink-0">
+                        Pending
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Shared Queue */}
-          <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-[#F5F6F2]">
                 Shared Queue ({queue.length})
               </h3>
               <span className="text-xs text-[#929891]">
-                {isHost ? 'You can reorder or remove' : 'Anyone can add songs'}
+                {isHost ? 'You can reorder or remove' : 'You can add or remove your songs'}
               </span>
             </div>
 
@@ -380,59 +448,67 @@ export function ListeningRoomPage({ onRoomContextChange }) {
               </p>
             ) : (
               <div className="space-y-2">
-                {queue.map((item, idx) => (
-                  <div
-                    key={item.itemId}
-                    className="flex items-center gap-3 p-2.5 rounded-[10px] bg-[#181B19] border border-[#282D29]/70"
-                  >
-                    <span className="text-xs text-[#929891] w-4 text-center tabular-nums">
-                      {idx + 1}
-                    </span>
-                    <img
-                      src={resolveMediaUrl(item.track.artworkUrl)}
-                      alt={item.track.title}
-                      className="w-10 h-10 rounded-[6px] object-cover shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium text-[#F5F6F2] truncate">
-                        {item.track.title}
-                      </p>
-                      <p className="text-[11.5px] text-[#929891] truncate">
-                        {item.track.artist} • Added by {item.addedByName}
-                      </p>
-                    </div>
-                    {isHost && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => moveQueueItem(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-1.5 text-[#929891] hover:text-[#F5F6F2] disabled:opacity-30 cursor-pointer"
-                          title="Move up"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveQueueItem(idx, 1)}
-                          disabled={idx === queue.length - 1}
-                          className="p-1.5 text-[#929891] hover:text-[#F5F6F2] disabled:opacity-30 cursor-pointer"
-                          title="Move down"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeFromQueue(item.itemId)}
-                          className="p-1.5 text-[#929891] hover:text-[#F26B6B] cursor-pointer"
-                          title="Remove from queue"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                {queue.map((item, idx) => {
+                  const canRemove = isHost || (user?.userId && item.addedBy === user.userId);
+                  return (
+                    <div
+                      key={item.itemId}
+                      className="flex items-center gap-2.5 sm:gap-3 p-2.5 rounded-[10px] bg-[#181B19] border border-[#282D29]/70"
+                    >
+                      <span className="text-xs text-[#929891] w-4 text-center tabular-nums shrink-0">
+                        {idx + 1}
+                      </span>
+                      <ArtworkImage
+                        src={item.track.artworkUrl}
+                        alt={item.track.title}
+                        className="w-10 h-10 rounded-[6px] object-cover shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium text-[#F5F6F2] truncate">
+                          {item.track.title}
+                        </p>
+                        <p className="text-[11.5px] text-[#929891] truncate">
+                          {item.track.artist} • Added by {item.addedByName}
+                        </p>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isHost && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => moveQueueItem(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1.5 text-[#929891] hover:text-[#F5F6F2] disabled:opacity-30 cursor-pointer"
+                              title="Move up"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveQueueItem(idx, 1)}
+                              disabled={idx === queue.length - 1}
+                              className="p-1.5 text-[#929891] hover:text-[#F5F6F2] disabled:opacity-30 cursor-pointer"
+                              title="Move down"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        {canRemove && (
+                          <button
+                            type="button"
+                            onClick={() => removeFromQueue(item.itemId)}
+                            className="p-1.5 text-[#929891] hover:text-[#F26B6B] cursor-pointer"
+                            title="Delete from queue"
+                            aria-label={`Delete ${item.track.title} from queue`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -489,39 +565,78 @@ export function ListeningRoomPage({ onRoomContextChange }) {
             </div>
 
             <div className="space-y-1.5 max-h-[260px] overflow-y-auto">
-              {searchResults.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center gap-2.5 p-2 rounded-[10px] hover:bg-[#181B19] transition-colors"
-                >
-                  <ArtworkImage
-                    src={t.artworkUrl}
-                    alt={t.title}
-                    className="w-9 h-9 rounded-[6px] object-cover shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-medium text-[#F5F6F2] truncate">{t.title}</p>
-                    <p className="text-[11px] text-[#929891] truncate">{t.artist}</p>
-                  </div>
-                  {isHost && (
-                    <button
-                      type="button"
-                      onClick={() => hostPlay(t.id, 0)}
-                      className="p-1.5 rounded-lg text-[#929891] hover:text-[#C5F36A] cursor-pointer"
-                      title="Play now in room"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => addToQueue(t.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#181B19] hover:bg-[#C5F36A] text-[#F5F6F2] hover:text-[#090A0A] border border-[#282D29] text-[11px] font-medium transition-colors cursor-pointer"
+              {searchResults.map((t) => {
+                const queuedOwnedItem = queue.find(
+                  (q) =>
+                    q.track.id === t.id &&
+                    (isHost || (user?.userId && q.addedBy === user.userId))
+                );
+                const alreadyRequested =
+                  !isHost &&
+                  songRequests.some(
+                    (r) => r.track.id === t.id && r.requestedBy === user?.userId
+                  );
+                return (
+                  <div
+                    key={t.id}
+                    className="flex items-center gap-2.5 p-2 rounded-[10px] hover:bg-[#181B19] transition-colors"
                   >
-                    <Plus className="w-3 h-3" /> Add
-                  </button>
-                </div>
-              ))}
+                    <ArtworkImage
+                      src={t.artworkUrl}
+                      alt={t.title}
+                      className="w-9 h-9 rounded-[6px] object-cover shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12.5px] font-medium text-[#F5F6F2] truncate">{t.title}</p>
+                      <p className="text-[11px] text-[#929891] truncate">{t.artist}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isHost ? (
+                        <button
+                          type="button"
+                          onClick={() => hostPlay(t.id, 0)}
+                          className="p-1.5 rounded-lg text-[#929891] hover:text-[#C5F36A] cursor-pointer"
+                          title="Play now in room"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => requestPlay(t.id)}
+                          disabled={alreadyRequested}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#181B19] hover:bg-[#222623] disabled:opacity-50 text-[#C5F36A] border border-[#282D29] text-[11px] font-medium transition-colors cursor-pointer"
+                          title="Request host to play this song"
+                        >
+                          <Hand className="w-3 h-3" />
+                          <span className="hidden sm:inline">
+                            {alreadyRequested ? 'Requested' : 'Request'}
+                          </span>
+                        </button>
+                      )}
+                      {queuedOwnedItem ? (
+                        <button
+                          type="button"
+                          onClick={() => removeFromQueue(queuedOwnedItem.itemId)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2A1818] hover:bg-[#F26B6B] text-[#F26B6B] hover:text-[#090A0A] border border-[#F26B6B]/40 text-[11px] font-medium transition-colors cursor-pointer"
+                          title="Remove from queue"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => addToQueue(t.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#181B19] hover:bg-[#C5F36A] text-[#F5F6F2] hover:text-[#090A0A] border border-[#282D29] text-[11px] font-medium transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
