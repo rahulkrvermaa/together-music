@@ -285,10 +285,6 @@ export async function addToQueue({ roomId, track, user }) {
 
 export async function removeFromQueue({ roomId, itemId }) {
   if (isDbConnected()) {
-    const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
-    if (existing) {
-      return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
-    }
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -321,10 +317,6 @@ export async function reorderQueue({ roomId, orderedItemIds }) {
   if (!Array.isArray(orderedItemIds)) return null;
 
   if (isDbConnected()) {
-    const existing = await QueueItemModel.findOne({ roomId, trackId: track.id }).lean();
-    if (existing) {
-      return QueueItemModel.find({ roomId }).sort({ position: 1 }).lean();
-    }
     const session = await mongoose.startSession();
     try {
       await session.withTransaction(async () => {
@@ -435,18 +427,30 @@ export async function closeRoom(roomId) {
 
 export async function cleanupStaleRooms(maxAgeMs = 1000 * 60 * 60 * 12) {
   const cutoff = new Date(Date.now() - maxAgeMs);
+  const deactivatedIds = [];
   if (isDbConnected()) {
-    await RoomModel.updateMany(
+    const stale = await RoomModel.find(
       { isActive: true, updatedAt: { $lt: cutoff } },
-      { isActive: false }
-    );
+      { roomId: 1 }
+    ).lean();
+    for (const r of stale) deactivatedIds.push(r.roomId);
+    if (deactivatedIds.length > 0) {
+      await RoomModel.updateMany(
+        { roomId: { $in: deactivatedIds } },
+        { isActive: false }
+      );
+    }
   } else {
     for (const room of mem.rooms.values()) {
       if (room.isActive && room.updatedAt < cutoff) {
         room.isActive = false;
+        deactivatedIds.push(room.roomId);
+        mem.queues.delete(room.roomId);
+        mem.listeners.delete(room.roomId);
       }
     }
   }
+  return deactivatedIds;
 }
 
 export async function setCoHost(roomId, targetUserId, enabled) {
@@ -529,8 +533,11 @@ export async function saveUserLibrary(userId, { favourites, playlists }) {
   if (isDbConnected()) {
     await UserModel.findOneAndUpdate(
       { userId },
-      { $set: { favourites: safeFavs, playlists: safePlaylists, lastSeenAt: new Date() } },
-      { upsert: false }
+      {
+        $set: { favourites: safeFavs, playlists: safePlaylists, lastSeenAt: new Date() },
+        $setOnInsert: { username: 'Listener', sessionTokenHash: 'synced' },
+      },
+      { upsert: true }
     );
   } else {
     const existing = mem.users.get(userId) || { userId, username: 'Listener' };

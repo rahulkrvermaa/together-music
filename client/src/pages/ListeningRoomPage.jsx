@@ -71,6 +71,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
     respondSongRequest,
     setCoHost,
     transferHost,
+    kickListener,
     updateRoomSettings,
     sendChat,
     sendReaction,
@@ -667,6 +668,14 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                                 title="Transfer Host Ownership"
                               >
                                 Make Host
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => kickListener(l.userId)}
+                                className="px-2 py-1 rounded-full bg-[#111313] hover:bg-[#2A1818] text-[#929891] hover:text-[#F26B6B] border border-[#282D29] text-[10.5px] cursor-pointer"
+                                title="Remove listener from room"
+                              >
+                                Kick
                               </button>
                             </>
                           )}

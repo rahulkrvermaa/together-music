@@ -9,7 +9,7 @@ import { apiLimiter, optionalAuth, requireAuth } from './middleware/auth.js';
 import { createGuestSession, handleGetLibrary, handleSaveLibrary } from './controllers/roomController.js';
 import roomRoutes from './routes/roomRoutes.js';
 import musicRoutes from './routes/musicRoutes.js';
-import { registerRoomSockets } from './sockets/roomSocket.js';
+import { purgeRoomEphemeralState, registerRoomSockets } from './sockets/roomSocket.js';
 import { cleanupStaleRooms } from './services/roomStore.js';
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -67,14 +67,26 @@ app.use((err, _req, res, _next) => {
 registerRoomSockets(io);
 
 async function start() {
+  server.on('error', (err) => {
+    console.error('[TOGETHER] HTTP server error:', err?.message || err);
+    if (err?.code === 'EADDRINUSE') {
+      process.exit(1);
+    }
+  });
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`[TOGETHER] Server listening on http://0.0.0.0:${PORT}`);
   });
 
   await connectDB();
   setInterval(() => {
-    cleanupStaleRooms().catch((err) => console.error('[Cleanup]', err.message));
+    cleanupStaleRooms()
+      .then((ids) => purgeRoomEphemeralState(ids))
+      .catch((err) => console.error('[Cleanup]', err?.message || err));
   }, 1000 * 60 * 30);
 }
 
-start();
+start().catch((err) => {
+  console.error('[TOGETHER] Fatal startup error:', err?.message || err);
+  process.exit(1);
+});

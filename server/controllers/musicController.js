@@ -3,7 +3,7 @@ import { YouTubeProvider } from '../providers/YouTubeProvider.js';
 import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
 import { isDbConnected } from '../config/db.js';
 import { TrackModel } from '../models/Track.js';
-import { fetchLyrics } from '../services/lyricsService.js';
+import { fetchLyrics, translateLines } from '../services/lyricsService.js';
 
 const youtubeProvider = new YouTubeProvider();
 const audiusProvider = new AudiusProvider();
@@ -53,8 +53,7 @@ export async function resolveTrackById(trackId) {
       const ytTrack = await youtubeProvider.getTrackDetails(trackId);
       if (ytTrack) return ytTrack;
     }
-    const cached = await resolveFromMongoCache(trackId);
-    if (cached) return cached;
+    return resolveFromMongoCache(trackId);
   }
   const audiusTrack = await audiusProvider.getTrackDetails(trackId);
   if (audiusTrack) return audiusTrack;
@@ -163,6 +162,35 @@ export async function getLyrics(req, res) {
   const { title = '', artist = '' } = req.query;
   const result = await fetchLyrics({ title, artist });
   return res.json(result);
+}
+
+export async function translateLyricsHandler(req, res) {
+  const { lines = [], target = 'en' } = req.body || {};
+  const translated = await translateLines(lines, target);
+  return res.json({ target, translated });
+}
+
+export async function generateSmartPlaylist(req, res) {
+  const rawPrompt = String(req.body?.prompt || '').trim().slice(0, 120);
+  if (!rawPrompt) {
+    return res.status(400).json({ error: 'Prompt is required.' });
+  }
+
+  const title = rawPrompt
+    .split(/\s+/)
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+
+  const result = await withYouTubeFallback(
+    () => youtubeProvider.searchTracks(rawPrompt, {}),
+    () => audiusProvider.searchTracks(rawPrompt, {})
+  );
+  const tracks = (result?.tracks || []).slice(0, 15);
+  return res.json({
+    name: title,
+    description: `Generated mix for "${rawPrompt}"`,
+    tracks,
+  });
 }
 
 export function streamFallbackTrack(req, res) {

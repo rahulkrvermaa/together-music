@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 let dbConnected = false;
+let listenersRegistered = false;
 
 export async function connectDB() {
   const uri = process.env.MONGODB_URI?.trim();
@@ -8,6 +9,24 @@ export async function connectDB() {
     console.warn('[DB] MONGODB_URI not set. Running with in-memory store (data will not persist across restarts).');
     dbConnected = false;
     return false;
+  }
+
+  if (!listenersRegistered) {
+    listenersRegistered = true;
+    mongoose.connection.on('connected', () => {
+      dbConnected = true;
+    });
+    mongoose.connection.on('reconnected', () => {
+      dbConnected = true;
+      console.log('[DB] Reconnected to MongoDB Atlas');
+    });
+    mongoose.connection.on('disconnected', () => {
+      dbConnected = false;
+      console.warn('[DB] Disconnected from MongoDB Atlas');
+    });
+    mongoose.connection.on('error', (err) => {
+      console.error('[DB] MongoDB error:', err?.message || err);
+    });
   }
 
   try {

@@ -98,7 +98,12 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
 
   const handlePrev = () => {
     if (isRoomMode && roomControls) {
-      if (roomControls.isHost) roomControls.hostSeek(0);
+      if (!roomControls.isHost) return;
+      if (currentTime > 4 || !roomControls.hostPrev) {
+        roomControls.hostSeek(0);
+      } else {
+        roomControls.hostPrev();
+      }
     } else {
       playPrevSolo();
     }

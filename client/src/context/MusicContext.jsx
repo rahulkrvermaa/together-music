@@ -1,6 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, ensureGuestSession, resolveMediaUrl } from '../services/api.js';
 import { ensureYouTubePlayer, getYouTubePlayerSync } from '../utils/youtubePlayer.js';
+import {
+  cacheDefaultOfflinePack,
+  cacheTrackOffline,
+  getOfflineAudioObjectUrl,
+  getOfflineTracks,
+  removeOfflineTrack,
+} from '../utils/offlineCache.js';
 
 const MusicContext = createContext(null);
 
@@ -47,6 +54,7 @@ export function MusicProvider({ children }) {
   const ytLoadPromiseRef = useRef(null);
   const ytPendingSeekRef = useRef(null);
   const ytPlayCheckTimerRef = useRef(null);
+  const ytPlayResolveRef = useRef(null);
   const ytCallbacksRef = useRef({});
   const audioRef = useRef({
     play: async () => {
@@ -56,15 +64,22 @@ export function MusicProvider({ children }) {
           : await ensureYouTubePlayer(ytCallbacksRef.current);
         if (yt && ytVideoIdRef.current) {
           if (ytPlayCheckTimerRef.current) clearTimeout(ytPlayCheckTimerRef.current);
+          const st = yt.getPlayerState?.();
+          if (st === 1) return;
           yt.playVideo?.();
-          ytPlayCheckTimerRef.current = setTimeout(() => {
-            if (activeEngineRef.current !== 'youtube') return;
-            const st = yt.getPlayerState?.();
-            // If Chrome blocked unmuted autoplay on refresh, state stays -1 (unstarted), 2 (paused), or 5 (cued)
-            if (st !== 1 && st !== 3) {
-              setAutoplayBlocked(true);
-            }
-          }, 900);
+          await new Promise((resolve) => {
+            ytPlayResolveRef.current = resolve;
+            ytPlayCheckTimerRef.current = setTimeout(() => {
+              ytPlayResolveRef.current = null;
+              if (activeEngineRef.current === 'youtube') {
+                const cur = yt.getPlayerState?.();
+                if (cur !== 1 && cur !== 3) {
+                  setAutoplayBlocked(true);
+                }
+              }
+              resolve();
+            }, 1200);
+          });
         }
         return;
       }
@@ -74,6 +89,10 @@ export function MusicProvider({ children }) {
       if (ytPlayCheckTimerRef.current) {
         clearTimeout(ytPlayCheckTimerRef.current);
         ytPlayCheckTimerRef.current = null;
+      }
+      if (ytPlayResolveRef.current) {
+        ytPlayResolveRef.current();
+        ytPlayResolveRef.current = null;
       }
       if (activeEngineRef.current === 'youtube') {
         getYouTubePlayerSync()?.pauseVideo?.();
@@ -143,10 +162,24 @@ export function MusicProvider({ children }) {
   const [isRoomMode, setIsRoomMode] = useState(false);
   const onRoomTrackEndedRef = useRef(null);
 
-  // Sleep timer state
+  // Sleep timer & offline state
   const [sleepEndTime, setSleepEndTime] = useState(null);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState(0);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [offlineTracks, setOfflineTracks] = useState(() => getOfflineTracks());
+  const activeObjectUrlRef = useRef(null);
   const libraryHydratedRef = useRef(false);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   // Initialize session & live catalog
   const loadCatalog = useCallback(async () => {
@@ -184,14 +217,20 @@ export function MusicProvider({ children }) {
       ]);
 
       const tracksData = tracksRes.status === 'fulfilled' ? tracksRes.value.data : {};
-      const loadedTracks = tracksData.tracks || [];
+      let loadedTracks = tracksData.tracks || [];
+      if (loadedTracks.length === 0) {
+        const cachedOffline = getOfflineTracks();
+        if (cachedOffline.length > 0) {
+          loadedTracks = cachedOffline;
+        }
+      }
       setTracks(loadedTracks);
       setArtists(artistsRes.status === 'fulfilled' ? artistsRes.value.data.artists || [] : []);
       setProviders(providersRes.status === 'fulfilled' ? providersRes.value.data.providers || [] : []);
       setRecommendations(recsRes.status === 'fulfilled' ? recsRes.value.data.tracks || [] : []);
 
-      if (tracksRes.status === 'rejected') {
-        setCatalogNotice('Unable to reach music server. Please check that the backend is running.');
+      if (tracksRes.status === 'rejected' && loadedTracks.length === 0) {
+        setCatalogNotice('Offline or server unreachable. Save tracks for offline playback in My Library.');
       } else {
         setCatalogNotice('');
       }
@@ -278,10 +317,14 @@ export function MusicProvider({ children }) {
     [tracks, recommendations, recentlyPlayed, currentTrack]
   );
 
-  const createPlaylist = useCallback((name) => {
+  const createPlaylist = useCallback((name, initialTracks = []) => {
     const clean = (name || '').trim();
     if (!clean) return null;
-    const pl = { id: `pl_${Date.now()}`, name: clean, tracks: [] };
+    const pl = {
+      id: `pl_${Date.now()}`,
+      name: clean,
+      tracks: Array.isArray(initialTracks) ? initialTracks : [],
+    };
     setPlaylists((prev) => {
       const next = [pl, ...prev];
       localStorage.setItem('together_playlists', JSON.stringify(next));
@@ -416,12 +459,29 @@ export function MusicProvider({ children }) {
         return;
       }
       if (audio.dataset.trackId !== track.id) {
+        if (activeObjectUrlRef.current) {
+          URL.revokeObjectURL(activeObjectUrlRef.current);
+          activeObjectUrlRef.current = null;
+        }
         audio.src = src;
         audio.dataset.trackId = track.id;
         audio.load();
         setCurrentTime(0);
         setDuration(track.duration || 0);
         setAudioError(null);
+
+        // Prefer offline cached blob if available (enables zero-internet playback)
+        getOfflineAudioObjectUrl(track.offlineUrl || src).then((objUrl) => {
+          if (!objUrl || audio.dataset.trackId !== track.id) {
+            if (objUrl) URL.revokeObjectURL(objUrl);
+            return;
+          }
+          const wasPlaying = !audio.paused;
+          activeObjectUrlRef.current = objUrl;
+          audio.src = objUrl;
+          audio.load();
+          if (wasPlaying) audio.play().catch(() => {});
+        });
       }
       setCurrentTrack(track);
       recordRecent(track);
@@ -546,6 +606,10 @@ export function MusicProvider({ children }) {
           clearTimeout(ytPlayCheckTimerRef.current);
           ytPlayCheckTimerRef.current = null;
         }
+        if (ytPlayResolveRef.current) {
+          ytPlayResolveRef.current();
+          ytPlayResolveRef.current = null;
+        }
         setIsBuffering(false);
         setIsPlaying(true);
         setAutoplayBlocked(false);
@@ -642,7 +706,7 @@ export function MusicProvider({ children }) {
       }
     };
     tick();
-    const id = setInterval(tick, 10000);
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [sleepEndTime]);
 
@@ -669,6 +733,22 @@ export function MusicProvider({ children }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isRoomMode, toggleSoloPlayPause, toggleMute, seekSolo, currentTime]);
+
+  const saveTrackOffline = useCallback(async (track) => {
+    await cacheTrackOffline(track);
+    setOfflineTracks(getOfflineTracks());
+  }, []);
+
+  const deleteOfflineTrack = useCallback(async (trackId) => {
+    const next = await removeOfflineTrack(trackId);
+    setOfflineTracks(next);
+  }, []);
+
+  const downloadOfflinePack = useCallback(async () => {
+    const next = await cacheDefaultOfflinePack();
+    setOfflineTracks(next);
+    return next;
+  }, []);
 
   return (
     <MusicContext.Provider
@@ -727,6 +807,11 @@ export function MusicProvider({ children }) {
         onRoomTrackEndedRef,
         sleepMinutesLeft,
         setSleepTimer,
+        isOnline,
+        offlineTracks,
+        saveTrackOffline,
+        deleteOfflineTrack,
+        downloadOfflinePack,
       }}
     >
       {children}

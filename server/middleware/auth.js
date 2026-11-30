@@ -34,3 +34,11 @@ export const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many requests, please slow down.' },
 });
+
+export const musicSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Music search rate limit exceeded. Please wait a moment.' },
+});

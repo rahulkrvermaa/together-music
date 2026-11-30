@@ -11,7 +11,7 @@ function ensureContainer() {
     wrapper = document.createElement('div');
     wrapper.id = 'together-yt-wrapper';
     wrapper.style.cssText =
-      'position:fixed;left:-9999px;top:-9999px;width:200px;height:200px;opacity:0;pointer-events:none;overflow:hidden;';
+      'position:fixed;right:0;bottom:0;width:200px;height:200px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
     const inner = document.createElement('div');
     inner.id = 'together-yt-player';
     wrapper.appendChild(inner);

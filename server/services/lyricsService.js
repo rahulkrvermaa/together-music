@@ -86,3 +86,53 @@ export async function fetchLyrics({ title = '', artist = '' } = {}) {
     return { synced: [], plain: '', found: false };
   }
 }
+
+const translationCache = new Map();
+
+export async function translateLines(lines = [], targetLang = 'en') {
+  const cleanLang = String(targetLang || 'en').trim().toLowerCase().slice(0, 10);
+  const nonEmpty = (Array.isArray(lines) ? lines : [])
+    .map((l) => String(l || '').trim())
+    .slice(0, 120);
+  if (!nonEmpty.length || !cleanLang || cleanLang === 'original') {
+    return nonEmpty;
+  }
+
+  const joined = nonEmpty.join('\n');
+  const cacheKey = `${cleanLang}::${joined}`;
+  const cached = translationCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.value;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      client: 'gtx',
+      sl: 'auto',
+      tl: cleanLang,
+      dt: 't',
+      q: joined,
+    });
+    const res = await fetch(`https://translate.googleapis.com/translate_a/single?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return nonEmpty;
+    const data = await res.json();
+    const translatedText = Array.isArray(data?.[0])
+      ? data[0].map((seg) => seg?.[0] || '').join('')
+      : '';
+    if (!translatedText) return nonEmpty;
+
+    const split = translatedText.split(/\r?\n/);
+    const result = nonEmpty.map((orig, idx) => (split[idx] ? split[idx].trim() : orig));
+    if (translationCache.size > 150) {
+      const oldest = translationCache.keys().next().value;
+      translationCache.delete(oldest);
+    }
+    translationCache.set(cacheKey, { value: result, expiresAt: Date.now() + CACHE_TTL_MS });
+    return result;
+  } catch {
+    return nonEmpty;
+  }
+}

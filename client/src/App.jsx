@@ -91,6 +91,7 @@ function AppShell() {
                 hostPause: roomContext.hostPause,
                 hostSeek: roomContext.hostSeek,
                 hostNext: roomContext.hostNext,
+                hostPrev: roomContext.hostPrev,
               }
             : null
         }

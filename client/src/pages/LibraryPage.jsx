@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Heart, Clock, ListMusic, Plus, Play } from 'lucide-react';
+import { Heart, Clock, ListMusic, Plus, Play, Sparkles, WifiOff, Download, Trash2, Loader2 } from 'lucide-react';
 import { useMusic } from '../context/MusicContext.jsx';
+import { api } from '../services/api.js';
 import { TrackRow } from '../components/TrackRow.jsx';
+
+const PROMPT_CHIPS = [
+  'Chill Hindi evening',
+  '90s Punjabi workout',
+  'Romantic Bollywood rain',
+  'Late night lo-fi',
+];
 
 export function LibraryPage({ onStartRoomWithTrack }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -13,9 +21,17 @@ export function LibraryPage({ onStartRoomWithTrack }) {
     playlists,
     createPlaylist,
     playSoloTrack,
+    isOnline,
+    offlineTracks,
+    deleteOfflineTrack,
+    downloadOfflinePack,
   } = useMusic();
 
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState('');
+  const [cachingOffline, setCachingOffline] = useState(false);
 
   const favTracks = favourites.filter((t) => typeof t === 'object' && t?.id);
 
@@ -23,6 +39,7 @@ export function LibraryPage({ onStartRoomWithTrack }) {
     { id: 'favourites', label: 'Favourite Songs', icon: Heart },
     { id: 'recent', label: 'Recently Played', icon: Clock },
     { id: 'playlists', label: 'Your Playlists', icon: ListMusic },
+    { id: 'offline', label: `Offline (${offlineTracks.length})`, icon: WifiOff },
   ];
 
   const list = tab === 'recent' ? recentlyPlayed : favTracks;
@@ -32,6 +49,35 @@ export function LibraryPage({ onStartRoomWithTrack }) {
     if (!newPlaylistName.trim()) return;
     createPlaylist(newPlaylistName.trim());
     setNewPlaylistName('');
+  };
+
+  const handleGeneratePlaylist = async (promptValue) => {
+    const clean = (promptValue ?? aiPrompt).trim();
+    if (!clean || generating) return;
+    setGenerating(true);
+    setGenError('');
+    try {
+      const { data } = await api.post('/music/playlist-generate', { prompt: clean });
+      if (Array.isArray(data?.tracks) && data.tracks.length > 0) {
+        createPlaylist(data.name || clean, data.tracks);
+        setAiPrompt('');
+      } else {
+        setGenError('No matching tracks found for that prompt. Try another mood.');
+      }
+    } catch {
+      setGenError('Could not generate playlist right now.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleDownloadPack = async () => {
+    setCachingOffline(true);
+    try {
+      await downloadOfflinePack();
+    } finally {
+      setCachingOffline(false);
+    }
   };
 
   return (
@@ -63,8 +109,124 @@ export function LibraryPage({ onStartRoomWithTrack }) {
         })}
       </div>
 
-      {tab === 'playlists' ? (
+      {tab === 'offline' ? (
+        <div className="space-y-4">
+          <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-2 h-2 rounded-full ${isOnline ? 'bg-[#83D98A]' : 'bg-[#F26B6B]'}`}
+                />
+                <h3 className="text-sm font-semibold text-[#F5F6F2]">
+                  {isOnline ? 'Online — Ready to Cache' : 'Offline Mode Active'}
+                </h3>
+              </div>
+              <p className="text-xs text-[#929891]">
+                Cache the built-in 8-track WAV pack in your browser so you can play music without internet.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPack}
+              disabled={cachingOffline || !isOnline}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] disabled:opacity-50 text-[#090A0A] text-xs font-semibold cursor-pointer shrink-0"
+            >
+              {cachingOffline ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>{cachingOffline ? 'Caching...' : 'Download Offline Pack'}</span>
+            </button>
+          </div>
+
+          <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-2">
+            {offlineTracks.length === 0 ? (
+              <p className="text-xs text-[#929891] p-6 text-center">
+                No tracks cached offline yet. Click &ldquo;Download Offline Pack&rdquo; above.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#282D29]/40">
+                {offlineTracks.map((track, idx) => (
+                  <div key={track.id} className="flex items-center gap-2 pr-2">
+                    <div className="flex-1 min-w-0">
+                      <TrackRow
+                        track={track}
+                        index={idx}
+                        onPlay={(t) => playSoloTrack(t, offlineTracks)}
+                        onStartRoom={onStartRoomWithTrack}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteOfflineTrack(track.id)}
+                      className="p-2 rounded-lg text-[#929891] hover:text-[#F26B6B] cursor-pointer shrink-0"
+                      title="Remove from offline cache"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : tab === 'playlists' ? (
         <div className="space-y-5">
+          {/* Prompt-based Smart Playlist Generator */}
+          <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#C5F36A]" />
+              <h3 className="text-sm font-semibold text-[#F5F6F2]">
+                Smart Playlist Generator
+              </h3>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleGeneratePlaylist();
+              }}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <input
+                type="text"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder='Describe a vibe, e.g. "chill Hindi evening" or "90s Punjabi workout"...'
+                className="flex-1 bg-[#181B19] border border-[#282D29] focus:border-[#C5F36A] rounded-[10px] px-3.5 py-2 text-xs text-[#F5F6F2] placeholder-[#929891] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={generating || !aiPrompt.trim()}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#C5F36A] hover:bg-[#A9D94F] disabled:opacity-50 text-[#090A0A] text-xs font-semibold cursor-pointer shrink-0"
+              >
+                {generating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>{generating ? 'Generating...' : 'Generate'}</span>
+              </button>
+            </form>
+            <div className="flex flex-wrap gap-1.5">
+              {PROMPT_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={generating}
+                  onClick={() => {
+                    setAiPrompt(chip);
+                    handleGeneratePlaylist(chip);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-[#181B19] hover:bg-[#222623] border border-[#282D29] text-[11px] text-[#929891] hover:text-[#C5F36A] transition-colors cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            {genError && <p className="text-xs text-[#F26B6B]">{genError}</p>}
+          </div>
+
           <form onSubmit={handleCreatePlaylist} className="flex gap-2 max-w-md">
             <input
               type="text"

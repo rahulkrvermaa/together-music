@@ -249,6 +249,18 @@ export function useMusicRoom(roomId) {
       setMessages((prev) => [...prev.slice(-59), msg]);
     };
 
+    const onChatHistory = ({ messages: history }) => {
+      if (Array.isArray(history)) {
+        setMessages(history.slice(-60));
+      }
+    };
+
+    const onKicked = () => {
+      setError('You were removed from this listening room by the host.');
+      setRoomClosed(true);
+      audioRef.current?.pause();
+    };
+
     const onReaction = (rx) => {
       setReactions((prev) => [...prev.slice(-14), rx]);
       setTimeout(() => {
@@ -293,6 +305,8 @@ export function useMusicRoom(roomId) {
     socket.on('room-closed', onRoomClosed);
     socket.on('connection-error', onConnectionError);
     socket.on('room-chat-message', onChatMessage);
+    socket.on('room-chat-history', onChatHistory);
+    socket.on('kicked-from-room', onKicked);
     socket.on('room-reaction', onReaction);
     socket.on('song-requests-updated', onSongRequestsUpdated);
     socket.on('room-roles-updated', onRolesUpdated);
@@ -301,6 +315,11 @@ export function useMusicRoom(roomId) {
     if (socket.connected) {
       onConnect();
     }
+
+    // Periodic clock-offset refresh every 30s to prevent long-session drift
+    const clockInterval = setInterval(() => {
+      if (socket.connected) measureClockOffset();
+    }, 30000);
 
     // Periodic drift correction every 4 seconds
     const driftInterval = setInterval(() => {
@@ -316,6 +335,7 @@ export function useMusicRoom(roomId) {
     }, 4000);
 
     return () => {
+      clearInterval(clockInterval);
       clearInterval(driftInterval);
       if (scheduledTimerRef.current) clearTimeout(scheduledTimerRef.current);
       socket.emit('leave-room', { roomId });
@@ -330,6 +350,8 @@ export function useMusicRoom(roomId) {
       socket.off('room-closed', onRoomClosed);
       socket.off('connection-error', onConnectionError);
       socket.off('room-chat-message', onChatMessage);
+      socket.off('room-chat-history', onChatHistory);
+      socket.off('kicked-from-room', onKicked);
       socket.off('room-reaction', onReaction);
       socket.off('song-requests-updated', onSongRequestsUpdated);
       socket.off('room-roles-updated', onRolesUpdated);
@@ -390,6 +412,8 @@ export function useMusicRoom(roomId) {
     hostPause: (position) => emitAck('host-pause', { roomId, position }),
     hostSeek: (position) => emitAck('host-seek', { roomId, position }),
     hostNext: () => emitAck('host-next', { roomId }),
+    hostPrev: () => emitAck('host-prev', { roomId }),
+    kickListener: (targetUserId) => emitAck('host-kick', { roomId, targetUserId }),
     addToQueue: (trackId) => emitAck('add-to-queue', { roomId, trackId }),
     removeFromQueue: (itemId) => emitAck('remove-from-queue', { roomId, itemId }),
     reorderQueue: (orderedItemIds) => emitAck('reorder-queue', { roomId, orderedItemIds }),

@@ -19,12 +19,29 @@ import { fetchAutoDjTrack, resolveTrackById } from '../controllers/musicControll
 const PLAYBACK_LEAD_MS = 250;
 const roomRequests = new Map(); // roomId -> Array<{ requestId, track, requestedBy, requestedByName, timestamp }>
 const roomRecentTracks = new Map(); // roomId -> Array<string>
+const roomHistory = new Map(); // roomId -> Array<track>
+const roomMessages = new Map(); // roomId -> Array<msg>
 
 function recordRoomTrack(roomId, trackId) {
   if (!roomId || !trackId) return;
   const list = roomRecentTracks.get(roomId) || [];
   const next = [trackId, ...list.filter((id) => id !== trackId)].slice(0, 15);
   roomRecentTracks.set(roomId, next);
+}
+
+function pushRoomHistory(roomId, track) {
+  if (!roomId || !track?.id) return;
+  const list = roomHistory.get(roomId) || [];
+  roomHistory.set(roomId, [...list.slice(-19), track]);
+}
+
+export function purgeRoomEphemeralState(roomIds = []) {
+  for (const id of roomIds) {
+    roomRequests.delete(id);
+    roomRecentTracks.delete(id);
+    roomHistory.delete(id);
+    roomMessages.delete(id);
+  }
 }
 
 function hasRoomControl(room, userId) {
@@ -110,6 +127,10 @@ export function registerRoomSockets(io) {
           roomId,
           requests: roomRequests.get(roomId) || [],
         });
+        socket.emit('room-chat-history', {
+          roomId,
+          messages: roomMessages.get(roomId) || [],
+        });
         socket.to(roomId).emit('listener-joined', {
           roomId,
           listener: state.listeners.find((l) => l.userId === socket.user.userId),
@@ -140,15 +161,22 @@ export function registerRoomSockets(io) {
     });
 
     socket.on('request-room-state', async ({ roomId } = {}, ack) => {
-      if (!isValidRoomId(roomId)) return;
-      const state = await getRoomState(roomId, resolveTrackById);
-      if (!state) {
-        socket.emit('connection-error', { message: 'Room not found.' });
-        if (typeof ack === 'function') ack({ ok: false, error: 'Room not found.' });
-        return;
+      try {
+        if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Join the room first.' });
+          return;
+        }
+        const state = await getRoomState(roomId, resolveTrackById);
+        if (!state) {
+          socket.emit('connection-error', { message: 'Room not found.' });
+          if (typeof ack === 'function') ack({ ok: false, error: 'Room not found.' });
+          return;
+        }
+        socket.emit('room-state', state);
+        if (typeof ack === 'function') ack({ ok: true, state });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err?.message || 'Failed to load room.' });
       }
-      socket.emit('room-state', state);
-      if (typeof ack === 'function') ack({ ok: true, state });
     });
 
     socket.on('add-to-queue', async ({ roomId, trackId } = {}, ack) => {
@@ -379,7 +407,7 @@ export function registerRoomSockets(io) {
       const isPlaying = state.room.playback?.status === 'playing';
       const updated = await updatePlayback(roomId, {
         position: targetPos,
-        startedAt: isPlaying ? Date.now() + 200 : 0,
+        startedAt: isPlaying ? Date.now() : 0,
       });
 
       io.to(roomId).emit('playback-updated', {
@@ -402,6 +430,7 @@ export function registerRoomSockets(io) {
 
       if (state.currentTrack?.id) {
         recordRoomTrack(roomId, state.currentTrack.id);
+        pushRoomHistory(roomId, state.currentTrack);
       }
 
       const { nextItem, queue } = await popNextFromQueue(roomId);
@@ -458,6 +487,46 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, track: nextTrack });
     });
 
+    socket.on('host-prev', async ({ roomId } = {}, ack) => {
+      try {
+        const state = await getRoomState(roomId, resolveTrackById);
+        if (!state) return;
+        if (!hasRoomControl(state.room, socket.user.userId)) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Host or co-host permission required.' });
+          return;
+        }
+        const history = roomHistory.get(roomId) || [];
+        const prevTrack = history.pop();
+        roomHistory.set(roomId, history);
+
+        const targetTrack = prevTrack || state.currentTrack;
+        if (!targetTrack) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'No previous track.' });
+          return;
+        }
+        const updated = await updatePlayback(
+          roomId,
+          {
+            status: 'playing',
+            trackId: targetTrack.id,
+            position: 0,
+            startedAt: Date.now() + PLAYBACK_LEAD_MS,
+          },
+          targetTrack
+        );
+        io.to(roomId).emit('track-changed', { roomId, track: targetTrack, playback: updated.playback });
+        io.to(roomId).emit('playback-updated', {
+          roomId,
+          playback: updated.playback,
+          currentTrack: targetTrack,
+          serverTime: Date.now(),
+        });
+        if (typeof ack === 'function') ack({ ok: true, track: targetTrack });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err?.message || 'Failed' });
+      }
+    });
+
     socket.on('host-close-room', async ({ roomId } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
@@ -466,8 +535,7 @@ export function registerRoomSockets(io) {
         return;
       }
       await closeRoom(roomId);
-      roomRequests.delete(roomId);
-      roomRecentTracks.delete(roomId);
+      purgeRoomEphemeralState([roomId]);
       io.to(roomId).emit('room-closed', { roomId });
       io.emit('rooms-updated');
       if (typeof ack === 'function') ack({ ok: true });
@@ -527,6 +595,43 @@ export function registerRoomSockets(io) {
       if (typeof ack === 'function') ack({ ok: true, ...settings });
     });
 
+    socket.on('host-kick', async ({ roomId, targetUserId } = {}, ack) => {
+      try {
+        const state = await getRoomState(roomId);
+        if (!state) return;
+        if (state.room.hostId !== socket.user.userId) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Only the primary host can remove listeners.' });
+          return;
+        }
+        if (!targetUserId || targetUserId === state.room.hostId) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Invalid target listener.' });
+          return;
+        }
+        await setListenerConnected(roomId, targetUserId, false);
+        await setCoHost(roomId, targetUserId, false);
+        const socketsInRoom = await io.in(roomId).fetchSockets();
+        for (const s of socketsInRoom) {
+          if (s.user?.userId === targetUserId) {
+            s.emit('kicked-from-room', { roomId });
+            s.leave(roomId);
+            s.activeRooms?.delete(roomId);
+          }
+        }
+        const updatedState = await getRoomState(roomId, resolveTrackById);
+        if (updatedState) {
+          io.to(roomId).emit('listener-left', {
+            roomId,
+            userId: targetUserId,
+            displayName: 'Listener',
+            listeners: updatedState.listeners,
+          });
+        }
+        if (typeof ack === 'function') ack({ ok: true });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err?.message || 'Kick failed.' });
+      }
+    });
+
     socket.on('room-chat', ({ roomId, text } = {}, ack) => {
       if (!isValidRoomId(roomId) || !socket.activeRooms.has(roomId)) {
         if (typeof ack === 'function') ack({ ok: false, error: 'Not in room.' });
@@ -546,6 +651,8 @@ export function registerRoomSockets(io) {
         text: clean,
         timestamp: Date.now(),
       };
+      const existingMsgs = roomMessages.get(roomId) || [];
+      roomMessages.set(roomId, [...existingMsgs.slice(-49), msg]);
       io.to(roomId).emit('room-chat-message', msg);
       if (typeof ack === 'function') ack({ ok: true, message: msg });
     });
@@ -565,17 +672,21 @@ export function registerRoomSockets(io) {
     });
 
     socket.on('disconnect', async () => {
-      for (const roomId of socket.activeRooms) {
-        await setListenerConnected(roomId, socket.user.userId, false);
-        const state = await getRoomState(roomId, resolveTrackById);
-        if (state) {
-          io.to(roomId).emit('listener-left', {
-            roomId,
-            userId: socket.user.userId,
-            displayName: socket.user.displayName,
-            listeners: state.listeners,
-          });
+      try {
+        for (const roomId of socket.activeRooms) {
+          await setListenerConnected(roomId, socket.user.userId, false);
+          const state = await getRoomState(roomId, resolveTrackById);
+          if (state) {
+            io.to(roomId).emit('listener-left', {
+              roomId,
+              userId: socket.user.userId,
+              displayName: socket.user.displayName,
+              listeners: state.listeners,
+            });
+          }
         }
+      } catch (err) {
+        console.error('[Socket disconnect]', err?.message || err);
       }
     });
   });

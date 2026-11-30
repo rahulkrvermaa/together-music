@@ -21,8 +21,14 @@ export function isValidRoomId(roomId) {
   return typeof roomId === 'string' && /^[A-Za-z0-9_-]{4,24}$/.test(roomId);
 }
 
+const DEFAULT_TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+
 export function signSessionToken(payload) {
-  const data = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const enriched = {
+    ...payload,
+    exp: payload.exp || Date.now() + DEFAULT_TOKEN_TTL_MS,
+  };
+  const data = Buffer.from(JSON.stringify(enriched), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getSecret()).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
@@ -39,7 +45,11 @@ export function verifySessionToken(token) {
     return null;
   }
   try {
-    return JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (parsed?.exp && Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }

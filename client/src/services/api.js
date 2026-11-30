@@ -34,7 +34,8 @@ export async function ensureGuestSession(displayName) {
   const { data } = await api.post('/auth/guest', {
     displayName: displayName || 'Listener',
   });
-  localStorage.setItem('together_token', data.token);
-  localStorage.setItem('together_user', JSON.stringify(data));
-  return data;
+  const { token, ...userProfile } = data;
+  localStorage.setItem('together_token', token);
+  localStorage.setItem('together_user', JSON.stringify(userProfile));
+  return userProfile;
 }
