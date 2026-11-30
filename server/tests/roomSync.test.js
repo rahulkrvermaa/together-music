@@ -16,6 +16,7 @@ import {
   popNextFromQueue,
 } from '../services/roomStore.js';
 import { parseSyncedLrc } from '../services/lyricsService.js';
+import { parseAiPlaylistJson } from '../services/aiPlaylistService.js';
 import { AudiusProvider } from '../providers/AudiusProvider.js';
 import { YouTubeProvider } from '../providers/YouTubeProvider.js';
 import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
@@ -209,4 +210,10 @@ test('Co-host, host transfer, Auto-DJ settings, cloud library, and LRC parser', 
   assert.equal(parsed.length, 2);
   assert.equal(parsed[0].time, 12.5);
   assert.equal(parsed[1].text, 'Second line');
+
+  const aiPlan = parseAiPlaylistJson(
+    '```json\n{"title":"Chill Hindi","description":"Soft acoustic vibes","queries":["Iktara - Kavita Seth","Tum Ho - Mohit Chauhan"]}\n```'
+  );
+  assert.equal(aiPlan.title, 'Chill Hindi');
+  assert.equal(aiPlan.queries.length, 2);
 });

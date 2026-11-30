@@ -4,6 +4,7 @@ import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
 import { isDbConnected } from '../config/db.js';
 import { TrackModel } from '../models/Track.js';
 import { fetchLyrics, translateLines } from '../services/lyricsService.js';
+import { generateAiPlaylistPlan } from '../services/aiPlaylistService.js';
 
 const youtubeProvider = new YouTubeProvider();
 const audiusProvider = new AudiusProvider();
@@ -176,10 +177,41 @@ export async function generateSmartPlaylist(req, res) {
     return res.status(400).json({ error: 'Prompt is required.' });
   }
 
-  const title = rawPrompt
+  const fallbackTitle = rawPrompt
     .split(/\s+/)
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
     .join(' ');
+
+  const aiPlan = await generateAiPlaylistPlan(rawPrompt);
+  if (aiPlan?.queries?.length) {
+    const searchResults = await Promise.allSettled(
+      aiPlan.queries.slice(0, 6).map((q) =>
+        withYouTubeFallback(
+          () => youtubeProvider.searchTracks(q, {}),
+          () => audiusProvider.searchTracks(q, {})
+        )
+      )
+    );
+    const seen = new Set();
+    const tracks = [];
+    for (const r of searchResults) {
+      if (r.status !== 'fulfilled') continue;
+      const first = (r.value?.tracks || []).find((t) => t?.id && !seen.has(t.id));
+      if (first) {
+        seen.add(first.id);
+        tracks.push(first);
+      }
+    }
+    if (tracks.length > 0) {
+      return res.json({
+        name: aiPlan.title || fallbackTitle,
+        description: aiPlan.description || `AI mix for "${rawPrompt}"`,
+        aiPowered: true,
+        model: aiPlan.model,
+        tracks,
+      });
+    }
+  }
 
   const result = await withYouTubeFallback(
     () => youtubeProvider.searchTracks(rawPrompt, {}),
@@ -187,8 +219,9 @@ export async function generateSmartPlaylist(req, res) {
   );
   const tracks = (result?.tracks || []).slice(0, 15);
   return res.json({
-    name: title,
+    name: fallbackTitle,
     description: `Generated mix for "${rawPrompt}"`,
+    aiPowered: false,
     tracks,
   });
 }
