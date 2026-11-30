@@ -346,6 +346,25 @@ export function MusicProvider({ children }) {
     });
   }, []);
 
+  const deletePlaylist = useCallback((playlistId) => {
+    setPlaylists((prev) => {
+      const next = prev.filter((pl) => pl.id !== playlistId);
+      localStorage.setItem('together_playlists', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const removeTrackFromPlaylist = useCallback((playlistId, trackId) => {
+    setPlaylists((prev) => {
+      const next = prev.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        return { ...pl, tracks: pl.tracks.filter((t) => t.id !== trackId) };
+      });
+      localStorage.setItem('together_playlists', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const recordRecent = useCallback((track) => {
     if (!track) return;
     setRecentlyPlayed((prev) => {
@@ -768,6 +787,8 @@ export function MusicProvider({ children }) {
         playlists,
         createPlaylist,
         addTrackToPlaylist,
+        deletePlaylist,
+        removeTrackFromPlaylist,
         recentlyPlayed,
         audioRef,
         currentTrack,

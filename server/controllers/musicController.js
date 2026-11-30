@@ -202,6 +202,19 @@ export async function generateSmartPlaylist(req, res) {
         tracks.push(first);
       }
     }
+    if (tracks.length < 6) {
+      const broad = await withYouTubeFallback(
+        () => youtubeProvider.searchTracks(rawPrompt, {}),
+        () => audiusProvider.searchTracks(rawPrompt, {})
+      );
+      for (const t of broad?.tracks || []) {
+        if (t?.id && !seen.has(t.id)) {
+          seen.add(t.id);
+          tracks.push(t);
+          if (tracks.length >= 12) break;
+        }
+      }
+    }
     if (tracks.length > 0) {
       return res.json({
         name: aiPlan.title || fallbackTitle,

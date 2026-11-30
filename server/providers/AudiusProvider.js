@@ -166,7 +166,26 @@ export class AudiusProvider extends MusicProvider {
         json = await this._fetchJson(`/tracks/trending?${params.toString()}`);
       }
 
-      const list = Array.isArray(json.data) ? json.data : [];
+      let list = Array.isArray(json.data) ? json.data : [];
+
+      // If a specific multi-word query returned 0 tracks on Audius, retry with broader keyword or trending
+      if (list.length === 0 && combinedQuery) {
+        const keywords = combinedQuery.split(/[\s-]+/).filter((w) => w.length >= 3);
+        for (const kw of keywords.slice(0, 2)) {
+          const kwParams = new URLSearchParams({ query: kw, app_name: appName, limit: '24' });
+          const kwJson = await this._fetchJson(`/tracks/search?${kwParams.toString()}`);
+          if (Array.isArray(kwJson.data) && kwJson.data.length > 0) {
+            list = kwJson.data;
+            break;
+          }
+        }
+        if (list.length === 0) {
+          const trendParams = new URLSearchParams({ app_name: appName, limit: '24' });
+          const trendJson = await this._fetchJson(`/tracks/trending?${trendParams.toString()}`);
+          list = Array.isArray(trendJson.data) ? trendJson.data : [];
+        }
+      }
+
       const tracks = list
         .filter((item) => item?.id && item?.is_streamable !== false)
         .map((item) => this._normalizeTrack(item, lang && lang !== 'All' ? lang : 'Global'));

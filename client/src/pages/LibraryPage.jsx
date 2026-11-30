@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Heart, Clock, ListMusic, Plus, Play, Sparkles, WifiOff, Download, Trash2, Loader2 } from 'lucide-react';
+import { Heart, Clock, ListMusic, Plus, Play, Sparkles, WifiOff, Download, Trash2, Loader2, ArrowLeft } from 'lucide-react';
 import { useMusic } from '../context/MusicContext.jsx';
 import { api } from '../services/api.js';
 import { TrackRow } from '../components/TrackRow.jsx';
@@ -20,6 +20,8 @@ export function LibraryPage({ onStartRoomWithTrack }) {
     recentlyPlayed,
     playlists,
     createPlaylist,
+    deletePlaylist,
+    removeTrackFromPlaylist,
     playSoloTrack,
     isOnline,
     offlineTracks,
@@ -28,12 +30,14 @@ export function LibraryPage({ onStartRoomWithTrack }) {
   } = useMusic();
 
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
   const [cachingOffline, setCachingOffline] = useState(false);
 
   const favTracks = favourites.filter((t) => typeof t === 'object' && t?.id);
+  const selectedPlaylist = playlists.find((pl) => pl.id === selectedPlaylistId) || null;
 
   const tabs = [
     { id: 'favourites', label: 'Favourite Songs', icon: Heart },
@@ -243,7 +247,84 @@ export function LibraryPage({ onStartRoomWithTrack }) {
             </button>
           </form>
 
-          {playlists.length === 0 ? (
+          {selectedPlaylist ? (
+            <div className="space-y-4">
+              <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlaylistId(null)}
+                    className="p-2 rounded-full bg-[#181B19] hover:bg-[#222623] border border-[#282D29] text-[#F5F6F2] cursor-pointer shrink-0"
+                    title="Back to playlists"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-[#F5F6F2] truncate">
+                      {selectedPlaylist.name}
+                    </h3>
+                    <p className="text-xs text-[#929891]">
+                      {selectedPlaylist.tracks.length} {selectedPlaylist.tracks.length === 1 ? 'song' : 'songs'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {selectedPlaylist.tracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => playSoloTrack(selectedPlaylist.tracks[0], selectedPlaylist.tracks)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C5F36A] hover:bg-[#A9D94F] text-[#090A0A] text-xs font-semibold cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Play All</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deletePlaylist(selectedPlaylist.id);
+                      setSelectedPlaylistId(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181B19] hover:bg-[#2A1818] border border-[#282D29] text-xs font-medium text-[#F26B6B] cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-2">
+                {selectedPlaylist.tracks.length === 0 ? (
+                  <p className="text-xs text-[#929891] p-6 text-center">
+                    This playlist has no songs yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#282D29]/40">
+                    {selectedPlaylist.tracks.map((track, idx) => (
+                      <div key={track.id} className="flex items-center gap-2 pr-2">
+                        <div className="flex-1 min-w-0">
+                          <TrackRow
+                            track={track}
+                            index={idx}
+                            onPlay={(t) => playSoloTrack(t, selectedPlaylist.tracks)}
+                            onStartRoom={onStartRoomWithTrack}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, track.id)}
+                          className="p-2 rounded-lg text-[#929891] hover:text-[#F26B6B] cursor-pointer shrink-0"
+                          title="Remove from playlist"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : playlists.length === 0 ? (
             <div className="bg-[#111313] border border-[#282D29] rounded-[14px] p-8 text-center text-xs text-[#929891]">
               No playlists yet. Create one above to organize your favourite tracks.
             </div>
@@ -252,22 +333,40 @@ export function LibraryPage({ onStartRoomWithTrack }) {
               {playlists.map((pl) => (
                 <div
                   key={pl.id}
-                  className="p-5 rounded-[14px] bg-[#111313] border border-[#282D29] flex items-center justify-between gap-3"
+                  onClick={() => setSelectedPlaylistId(pl.id)}
+                  className="p-5 rounded-[14px] bg-[#111313] hover:bg-[#181B19] border border-[#282D29] flex items-center justify-between gap-3 transition-colors cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-base font-semibold text-[#F5F6F2] truncate">{pl.name}</p>
                     <p className="text-xs text-[#929891]">{pl.tracks.length} tracks</p>
                   </div>
-                  {pl.tracks.length > 0 && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {pl.tracks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playSoloTrack(pl.tracks[0], pl.tracks);
+                        }}
+                        className="w-9 h-9 rounded-full bg-[#C5F36A] text-[#090A0A] flex items-center justify-center cursor-pointer"
+                        aria-label={`Play ${pl.name}`}
+                      >
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => playSoloTrack(pl.tracks[0], pl.tracks)}
-                      className="w-9 h-9 rounded-full bg-[#C5F36A] text-[#090A0A] flex items-center justify-center shrink-0 cursor-pointer"
-                      aria-label={`Play ${pl.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deletePlaylist(pl.id);
+                      }}
+                      className="p-2 rounded-full bg-[#181B19] hover:bg-[#2A1818] text-[#929891] hover:text-[#F26B6B] border border-[#282D29] cursor-pointer"
+                      aria-label={`Delete ${pl.name}`}
+                      title="Delete playlist"
                     >
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
-                  )}
+                  </div>
                 </div>
               ))}
             </div>
