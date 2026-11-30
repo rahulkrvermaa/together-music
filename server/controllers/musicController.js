@@ -1,0 +1,157 @@
+import { AudiusProvider } from '../providers/AudiusProvider.js';
+import { YouTubeProvider } from '../providers/YouTubeProvider.js';
+import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
+import { isDbConnected } from '../config/db.js';
+import { TrackModel } from '../models/Track.js';
+
+const youtubeProvider = new YouTubeProvider();
+const audiusProvider = new AudiusProvider();
+
+async function resolveFromMongoCache(trackId) {
+  if (!isDbConnected() || !trackId) return null;
+  try {
+    let provider = 'audius';
+    let providerTrackId = trackId;
+    if (trackId.startsWith('yt-')) {
+      provider = 'youtube';
+      providerTrackId = trackId.slice(3);
+    } else if (trackId.startsWith('audius-')) {
+      provider = 'audius';
+      providerTrackId = trackId.slice(7);
+    }
+    const doc = await TrackModel.findOne({ provider, providerTrackId }).lean();
+    if (!doc) return null;
+    return {
+      id: trackId,
+      provider: doc.provider,
+      providerTrackId: doc.providerTrackId,
+      title: doc.title,
+      artist: doc.artist,
+      album: doc.album,
+      artworkUrl: doc.artworkUrl,
+      streamUrl:
+        doc.provider === 'audius'
+          ? `https://api.audius.co/v1/tracks/${encodeURIComponent(doc.providerTrackId)}/stream?app_name=${encodeURIComponent((process.env.AUDIUS_APP_NAME || 'TOGETHER').trim())}`
+          : '',
+      externalUrl: doc.externalUrl || '',
+      duration: doc.duration || 0,
+      language: doc.language || 'Global',
+      genre: doc.genre || 'Music',
+      license: doc.license || '',
+      playbackAllowed: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveTrackById(trackId) {
+  if (!trackId) return null;
+  if (trackId.startsWith('yt-')) {
+    if (youtubeProvider.isAvailableNow()) {
+      const ytTrack = await youtubeProvider.getTrackDetails(trackId);
+      if (ytTrack) return ytTrack;
+    }
+    const cached = await resolveFromMongoCache(trackId);
+    if (cached) return cached;
+  }
+  const audiusTrack = await audiusProvider.getTrackDetails(trackId);
+  if (audiusTrack) return audiusTrack;
+  return resolveFromMongoCache(trackId);
+}
+
+export function getProvidersStatus(_req, res) {
+  res.json({
+    providers: [
+      youtubeProvider.getStatus(),
+      audiusProvider.getStatus(),
+    ],
+  });
+}
+
+async function withYouTubeFallback(ytCall, audiusCall) {
+  if (youtubeProvider.isAvailableNow()) {
+    try {
+      return await ytCall();
+    } catch (err) {
+      console.warn('[MusicController] YouTube unavailable, switching to Audius:', err.message);
+    }
+  }
+  return audiusCall();
+}
+
+export async function searchMusic(req, res) {
+  const { q = '', language = '', genre = '' } = req.query;
+  const result = await withYouTubeFallback(
+    () => youtubeProvider.searchTracks(q, { language, genre }),
+    () => audiusProvider.searchTracks(q, { language, genre })
+  );
+  return res.json(result);
+}
+
+export async function getRecommendations(req, res) {
+  const { seedTrackId = '', genre = '', artist = '', exclude = '' } = req.query;
+  const excludeIds = exclude ? exclude.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const result = await withYouTubeFallback(
+    () => youtubeProvider.getRecommendations({ seedTrackId, genre, artist, excludeIds }),
+    () => audiusProvider.getRecommendations({ seedTrackId, genre, artist, excludeIds })
+  );
+  return res.json(result);
+}
+
+export async function getTrackDetails(req, res) {
+  const { trackId } = req.params;
+  const track = await resolveTrackById(trackId);
+  if (!track) {
+    return res.status(404).json({ error: 'Track not found.' });
+  }
+  return res.json({ track });
+}
+
+export async function getAlbums(req, res) {
+  const { q = '' } = req.query;
+  const result = await withYouTubeFallback(
+    () => youtubeProvider.getAlbums(q),
+    () => audiusProvider.getAlbums(q)
+  );
+  return res.json(result);
+}
+
+export async function getArtists(req, res) {
+  const { q = '' } = req.query;
+  const result = await withYouTubeFallback(
+    () => youtubeProvider.getArtists(q),
+    () => audiusProvider.getArtists(q)
+  );
+  return res.json(result);
+}
+
+export function streamFallbackTrack(req, res) {
+  const { trackId } = req.params;
+  const buffer = getFallbackWavBuffer(trackId);
+  const total = buffer.length;
+  const range = req.headers.range;
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', 'audio/wav');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (!match) {
+      return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+    }
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    if (start >= total || start > end) {
+      return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    res.setHeader('Content-Length', end - start + 1);
+    return res.end(buffer.subarray(start, end + 1));
+  }
+
+  res.setHeader('Content-Length', total);
+  return res.end(buffer);
+}
