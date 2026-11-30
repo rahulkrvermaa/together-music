@@ -16,6 +16,7 @@ import {
   Loader2,
   AlertCircle,
   Volume1,
+  Moon,
 } from 'lucide-react';
 import { useMusic } from '../context/MusicContext.jsx';
 import { resolveMediaUrl } from '../services/api.js';
@@ -48,9 +49,18 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
     playPrevSolo,
     isRoomMode,
     activeRoomId,
+    sleepMinutesLeft,
+    setSleepTimer,
   } = useMusic();
 
   const [expandedMobile, setExpandedMobile] = useState(false);
+
+  const cycleSleepTimer = () => {
+    if (!sleepMinutesLeft) setSleepTimer(15);
+    else if (sleepMinutesLeft <= 15) setSleepTimer(30);
+    else if (sleepMinutesLeft <= 30) setSleepTimer(60);
+    else setSleepTimer(0);
+  };
 
   const track = roomControls?.currentTrack || currentTrack;
   const isFav = track ? isFavourite(track.id) : false;
@@ -276,6 +286,19 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
           )}
           <button
             type="button"
+            onClick={cycleSleepTimer}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+              sleepMinutesLeft > 0
+                ? 'bg-[#C5F36A]/15 text-[#C5F36A]'
+                : 'text-[#929891] hover:text-[#F5F6F2]'
+            }`}
+            title={sleepMinutesLeft > 0 ? `Sleep timer: ${sleepMinutesLeft}m left (click to cycle)` : 'Sleep Timer (15m / 30m / 60m)'}
+          >
+            <Moon className="w-4 h-4" />
+            {sleepMinutesLeft > 0 && <span className="tabular-nums font-medium">{sleepMinutesLeft}m</span>}
+          </button>
+          <button
+            type="button"
             onClick={onToggleQueue}
             className="p-1.5 rounded-lg text-[#929891] hover:text-[#F5F6F2] transition-colors cursor-pointer"
             title="Queue"
@@ -430,6 +453,18 @@ export function MusicPlayer({ onToggleQueue, roomControls = null }) {
                 background: `linear-gradient(to right, #C5F36A ${(isMuted ? 0 : volume) * 100}%, #282D29 ${(isMuted ? 0 : volume) * 100}%)`,
               }}
             />
+            <button
+              type="button"
+              onClick={cycleSleepTimer}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs border ${
+                sleepMinutesLeft > 0
+                  ? 'bg-[#C5F36A]/15 border-[#C5F36A]/40 text-[#C5F36A]'
+                  : 'bg-[#181B19] border-[#282D29] text-[#929891]'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" />
+              <span>{sleepMinutesLeft > 0 ? `${sleepMinutesLeft}m` : 'Sleep'}</span>
+            </button>
           </div>
         </div>
       )}

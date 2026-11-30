@@ -4,12 +4,18 @@ import { signSessionToken, verifySessionToken, isValidRoomId } from '../utils/to
 import {
   createOrUpdateGuestSession,
   createRoom,
+  getUserLibrary,
   joinRoom,
   addToQueue,
   removeFromQueue,
+  saveUserLibrary,
+  setCoHost,
+  transferHost,
   updatePlayback,
+  updateRoomSettings,
   popNextFromQueue,
 } from '../services/roomStore.js';
+import { parseSyncedLrc } from '../services/lyricsService.js';
 import { AudiusProvider } from '../providers/AudiusProvider.js';
 import { YouTubeProvider } from '../providers/YouTubeProvider.js';
 import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
@@ -164,4 +170,35 @@ test('YouTubeProvider normalizes video metadata and ISO durations', () => {
   assert.equal(track.artist, 'Sony Music India');
   assert.equal(track.duration, 268);
   assert.equal(track.playbackAllowed, true);
+});
+
+test('Co-host, host transfer, Auto-DJ settings, cloud library, and LRC parser', async () => {
+  const host = await createOrUpdateGuestSession('PrimaryHost');
+  const cohost = await createOrUpdateGuestSession('CoHostUser');
+  const created = await createRoom({ name: 'Test Lounge', hostUser: host });
+  await joinRoom({ roomId: created.room.roomId, user: cohost });
+
+  const coHosts = await setCoHost(created.room.roomId, cohost.userId, true);
+  assert.deepEqual(coHosts, [cohost.userId]);
+
+  const settings = await updateRoomSettings(created.room.roomId, { autoDj: true, vibe: 'Punjabi' });
+  assert.equal(settings.autoDj, true);
+  assert.equal(settings.vibe, 'Punjabi');
+
+  const transferred = await transferHost(created.room.roomId, cohost.userId);
+  assert.equal(transferred.hostId, cohost.userId);
+  assert.deepEqual(transferred.coHostIds, []);
+
+  await saveUserLibrary(host.userId, {
+    favourites: [MOCK_TRACK_1],
+    playlists: [{ id: 'pl_1', name: 'Chill', tracks: [MOCK_TRACK_1] }],
+  });
+  const lib = await getUserLibrary(host.userId);
+  assert.equal(lib.favourites.length, 1);
+  assert.equal(lib.playlists[0].name, 'Chill');
+
+  const parsed = parseSyncedLrc('[00:12.50]First line\n[01:05.00]Second line');
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].time, 12.5);
+  assert.equal(parsed[1].text, 'Second line');
 });

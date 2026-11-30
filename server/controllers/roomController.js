@@ -4,9 +4,11 @@ import {
   createOrUpdateGuestSession,
   createRoom,
   getRoomState,
+  getUserLibrary,
   joinRoom,
   listPublicRooms,
   removeFromQueue,
+  saveUserLibrary,
 } from '../services/roomStore.js';
 import { resolveTrackById } from './musicController.js';
 
@@ -14,6 +16,17 @@ export async function createGuestSession(req, res) {
   const { displayName } = req.body || {};
   const session = await createOrUpdateGuestSession(displayName, req.user || null);
   res.json(session);
+}
+
+export async function handleGetLibrary(req, res) {
+  const library = await getUserLibrary(req.user.userId);
+  res.json(library);
+}
+
+export async function handleSaveLibrary(req, res) {
+  const { favourites, playlists } = req.body || {};
+  const saved = await saveUserLibrary(req.user.userId, { favourites, playlists });
+  res.json(saved);
 }
 
 export async function getRooms(_req, res) {

@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Radio, Users, Share2, ArrowUpRight, Disc3, Crown } from 'lucide-react';
 import { useMusic } from '../context/MusicContext.jsx';
 import { resolveMediaUrl } from '../services/api.js';
 import { formatDuration } from '../utils/format.js';
 import { ArtworkImage } from './ArtworkImage.jsx';
+import { LyricsPanel } from './LyricsPanel.jsx';
 
 export function RightPanel({ onOpenCreateRoom, roomContext }) {
   const { currentTrack, currentTime, duration, isPlaying, soloQueue } = useMusic();
+  const [bottomTab, setBottomTab] = useState('queue'); // 'queue' | 'lyrics'
 
   const track = roomContext?.roomState?.currentTrack || currentTrack;
   const listeners = roomContext?.roomState?.listeners || [];
@@ -142,17 +144,38 @@ export function RightPanel({ onOpenCreateRoom, roomContext }) {
         )}
       </section>
 
-      {/* Shared Queue Preview */}
+      {/* Shared Queue / Live Lyrics Tabs */}
       <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#929891]">
-            Up Next
-          </span>
-          <span className="text-[11px] text-[#929891]">
-            {queue.length} {queue.length === 1 ? 'track' : 'tracks'}
-          </span>
+        <div className="flex items-center justify-between border-b border-[#282D29] pb-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setBottomTab('queue')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                bottomTab === 'queue'
+                  ? 'bg-[#181B19] text-[#C5F36A]'
+                  : 'text-[#929891] hover:text-[#F5F6F2]'
+              }`}
+            >
+              Up Next ({queue.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setBottomTab('lyrics')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                bottomTab === 'lyrics'
+                  ? 'bg-[#181B19] text-[#C5F36A]'
+                  : 'text-[#929891] hover:text-[#F5F6F2]'
+              }`}
+            >
+              Lyrics
+            </button>
+          </div>
         </div>
-        {queue.length > 0 ? (
+
+        {bottomTab === 'lyrics' ? (
+          <LyricsPanel track={track} currentTime={currentTime} maxHeightClass="max-h-[260px]" />
+        ) : queue.length > 0 ? (
           <div className="space-y-1.5">
             {queue.slice(0, 4).map((item, i) => {
               const t = item.track || item;
@@ -161,8 +184,8 @@ export function RightPanel({ onOpenCreateRoom, roomContext }) {
                   key={item.itemId || t.id || i}
                   className="flex items-center gap-2.5 p-2 rounded-[10px] bg-[#181B19]/60 border border-[#282D29]/50"
                 >
-                  <img
-                    src={resolveMediaUrl(t.artworkUrl)}
+                  <ArtworkImage
+                    src={t.artworkUrl}
                     alt={t.title}
                     className="w-9 h-9 rounded-[6px] object-cover shrink-0"
                   />

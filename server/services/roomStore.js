@@ -50,7 +50,10 @@ export async function createRoom({ name, isPrivate = false, hostUser, initialTra
     roomId,
     name: cleanName,
     hostId: hostUser.userId,
+    coHostIds: [],
     isPrivate: Boolean(isPrivate),
+    autoDj: false,
+    vibe: 'Hindi Bollywood',
     currentTrackId: initialTrack ? initialTrack.id : null,
     currentTrack: initialTrack || null,
     playback: {
@@ -70,7 +73,10 @@ export async function createRoom({ name, isPrivate = false, hostUser, initialTra
       roomId: roomDoc.roomId,
       name: roomDoc.name,
       hostId: roomDoc.hostId,
+      coHostIds: roomDoc.coHostIds,
       isPrivate: roomDoc.isPrivate,
+      autoDj: roomDoc.autoDj,
+      vibe: roomDoc.vibe,
       currentTrackId: roomDoc.currentTrackId,
       playback: roomDoc.playback,
       isActive: true,
@@ -426,4 +432,97 @@ export async function cleanupStaleRooms(maxAgeMs = 1000 * 60 * 60 * 12) {
       }
     }
   }
+}
+
+export async function setCoHost(roomId, targetUserId, enabled) {
+  if (isDbConnected()) {
+    const update = enabled
+      ? { $addToSet: { coHostIds: targetUserId }, $set: { updatedAt: new Date() } }
+      : { $pull: { coHostIds: targetUserId }, $set: { updatedAt: new Date() } };
+    const room = await RoomModel.findOneAndUpdate({ roomId, isActive: true }, update, { new: true }).lean();
+    return room?.coHostIds || [];
+  }
+  const room = mem.rooms.get(roomId);
+  if (!room) return [];
+  const set = new Set(room.coHostIds || []);
+  if (enabled) set.add(targetUserId);
+  else set.delete(targetUserId);
+  room.coHostIds = Array.from(set);
+  room.updatedAt = new Date();
+  return room.coHostIds;
+}
+
+export async function transferHost(roomId, newHostId) {
+  if (isDbConnected()) {
+    const room = await RoomModel.findOneAndUpdate(
+      { roomId, isActive: true },
+      { $set: { hostId: newHostId, updatedAt: new Date() }, $pull: { coHostIds: newHostId } },
+      { new: true }
+    ).lean();
+    return room ? { hostId: room.hostId, coHostIds: room.coHostIds || [] } : null;
+  }
+  const room = mem.rooms.get(roomId);
+  if (!room) return null;
+  room.hostId = newHostId;
+  room.coHostIds = (room.coHostIds || []).filter((id) => id !== newHostId);
+  room.updatedAt = new Date();
+  return { hostId: room.hostId, coHostIds: room.coHostIds };
+}
+
+export async function updateRoomSettings(roomId, { autoDj, vibe } = {}) {
+  const patch = { updatedAt: new Date() };
+  if (typeof autoDj === 'boolean') patch.autoDj = autoDj;
+  if (typeof vibe === 'string' && vibe.trim()) patch.vibe = vibe.trim().slice(0, 60);
+
+  if (isDbConnected()) {
+    const room = await RoomModel.findOneAndUpdate(
+      { roomId, isActive: true },
+      { $set: patch },
+      { new: true }
+    ).lean();
+    return room ? { autoDj: Boolean(room.autoDj), vibe: room.vibe || 'Hindi Bollywood' } : null;
+  }
+  const room = mem.rooms.get(roomId);
+  if (!room) return null;
+  if (patch.autoDj !== undefined) room.autoDj = patch.autoDj;
+  if (patch.vibe !== undefined) room.vibe = patch.vibe;
+  room.updatedAt = patch.updatedAt;
+  return { autoDj: Boolean(room.autoDj), vibe: room.vibe || 'Hindi Bollywood' };
+}
+
+export async function getUserLibrary(userId) {
+  if (!userId) return { favourites: [], playlists: [] };
+  if (isDbConnected()) {
+    const user = await UserModel.findOne({ userId }).lean();
+    return {
+      favourites: Array.isArray(user?.favourites) ? user.favourites : [],
+      playlists: Array.isArray(user?.playlists) ? user.playlists : [],
+    };
+  }
+  const user = mem.users.get(userId);
+  return {
+    favourites: Array.isArray(user?.favourites) ? user.favourites : [],
+    playlists: Array.isArray(user?.playlists) ? user.playlists : [],
+  };
+}
+
+export async function saveUserLibrary(userId, { favourites, playlists }) {
+  if (!userId) return { favourites: [], playlists: [] };
+  const safeFavs = Array.isArray(favourites) ? favourites.slice(0, 200) : [];
+  const safePlaylists = Array.isArray(playlists) ? playlists.slice(0, 50) : [];
+
+  if (isDbConnected()) {
+    await UserModel.findOneAndUpdate(
+      { userId },
+      { $set: { favourites: safeFavs, playlists: safePlaylists, lastSeenAt: new Date() } },
+      { upsert: false }
+    );
+  } else {
+    const existing = mem.users.get(userId) || { userId, username: 'Listener' };
+    existing.favourites = safeFavs;
+    existing.playlists = safePlaylists;
+    existing.lastSeenAt = new Date();
+    mem.users.set(userId, existing);
+  }
+  return { favourites: safeFavs, playlists: safePlaylists };
 }

@@ -8,13 +8,21 @@ import {
   popNextFromQueue,
   removeFromQueue,
   reorderQueue,
+  setCoHost,
   setListenerConnected,
+  transferHost,
   updatePlayback,
+  updateRoomSettings,
 } from '../services/roomStore.js';
-import { resolveTrackById } from '../controllers/musicController.js';
+import { fetchAutoDjTrack, resolveTrackById } from '../controllers/musicController.js';
 
 const PLAYBACK_LEAD_MS = 250;
 const roomRequests = new Map(); // roomId -> Array<{ requestId, track, requestedBy, requestedByName, timestamp }>
+
+function hasRoomControl(room, userId) {
+  if (!room || !userId) return false;
+  return room.hostId === userId || (Array.isArray(room.coHostIds) && room.coHostIds.includes(userId));
+}
 
 function computeServerPosition(playback) {
   if (!playback) return 0;
@@ -160,8 +168,8 @@ export function registerRoomSockets(io) {
       if (!state) return;
       const targetItem = state.queue.find((q) => q.itemId === itemId);
       const isOwner = targetItem && targetItem.addedBy === socket.user.userId;
-      if (state.room.hostId !== socket.user.userId && !isOwner) {
-        socket.emit('connection-error', { message: 'Only the host or the person who added this song can remove it.' });
+      if (!hasRoomControl(state.room, socket.user.userId) && !isOwner) {
+        socket.emit('connection-error', { message: 'Only the host, co-host, or the person who added this song can remove it.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Permission required.' });
         return;
       }
@@ -208,8 +216,8 @@ export function registerRoomSockets(io) {
     socket.on('host-respond-request', async ({ roomId, requestId, approve } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Host or co-host permission required.' });
         return;
       }
       const list = roomRequests.get(roomId) || [];
@@ -247,8 +255,8 @@ export function registerRoomSockets(io) {
     socket.on('reorder-queue', async ({ roomId, orderedItemIds } = {}, ack) => {
       const state = await getRoomState(roomId);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can reorder the queue.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        socket.emit('connection-error', { message: 'Only the host or co-host can reorder the queue.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
         return;
       }
@@ -260,8 +268,8 @@ export function registerRoomSockets(io) {
     socket.on('host-play', async ({ roomId, trackId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can control playback.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        socket.emit('connection-error', { message: 'Only the host or co-host can control playback.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
         return;
       }
@@ -325,8 +333,8 @@ export function registerRoomSockets(io) {
     socket.on('host-pause', async ({ roomId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can pause playback.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        socket.emit('connection-error', { message: 'Only the host or co-host can pause playback.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
         return;
       }
@@ -353,8 +361,8 @@ export function registerRoomSockets(io) {
     socket.on('host-seek', async ({ roomId, position } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can seek.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        socket.emit('connection-error', { message: 'Only the host or co-host can seek.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
         return;
       }
@@ -378,14 +386,24 @@ export function registerRoomSockets(io) {
     socket.on('host-next', async ({ roomId } = {}, ack) => {
       const state = await getRoomState(roomId, resolveTrackById);
       if (!state) return;
-      if (state.room.hostId !== socket.user.userId) {
-        socket.emit('connection-error', { message: 'Only the host can skip tracks.' });
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        socket.emit('connection-error', { message: 'Only the host or co-host can skip tracks.' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Host permission required.' });
         return;
       }
 
       const { nextItem, queue } = await popNextFromQueue(roomId);
-      if (!nextItem) {
+      let nextTrack = nextItem?.track || null;
+
+      if (!nextTrack && state.room.autoDj) {
+        nextTrack = await fetchAutoDjTrack({
+          vibe: state.room.vibe || 'Hindi Bollywood',
+          currentTrack: state.currentTrack,
+          excludeIds: state.currentTrack ? [state.currentTrack.id] : [],
+        });
+      }
+
+      if (!nextTrack) {
         const updated = await updatePlayback(roomId, {
           status: 'paused',
           position: 0,
@@ -400,8 +418,6 @@ export function registerRoomSockets(io) {
         if (typeof ack === 'function') ack({ ok: true, emptyQueue: true });
         return;
       }
-
-      const nextTrack = nextItem.track;
       const updated = await updatePlayback(
         roomId,
         {
@@ -436,6 +452,60 @@ export function registerRoomSockets(io) {
       io.to(roomId).emit('room-closed', { roomId });
       io.emit('rooms-updated');
       if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    socket.on('host-set-cohost', async ({ roomId, targetUserId, enabled } = {}, ack) => {
+      const state = await getRoomState(roomId);
+      if (!state) return;
+      if (state.room.hostId !== socket.user.userId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Only the primary host can manage co-hosts.' });
+        return;
+      }
+      if (!targetUserId || targetUserId === state.room.hostId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Invalid target user.' });
+        return;
+      }
+      const coHostIds = await setCoHost(roomId, targetUserId, Boolean(enabled));
+      io.to(roomId).emit('room-roles-updated', {
+        roomId,
+        hostId: state.room.hostId,
+        coHostIds,
+      });
+      if (typeof ack === 'function') ack({ ok: true, coHostIds });
+    });
+
+    socket.on('host-transfer', async ({ roomId, newHostId } = {}, ack) => {
+      const state = await getRoomState(roomId);
+      if (!state) return;
+      if (state.room.hostId !== socket.user.userId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Only the primary host can transfer host.' });
+        return;
+      }
+      if (!newHostId || newHostId === state.room.hostId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Invalid new host.' });
+        return;
+      }
+      const roles = await transferHost(roomId, newHostId);
+      if (!roles) return;
+      io.to(roomId).emit('room-roles-updated', {
+        roomId,
+        hostId: roles.hostId,
+        coHostIds: roles.coHostIds,
+      });
+      if (typeof ack === 'function') ack({ ok: true, ...roles });
+    });
+
+    socket.on('host-update-settings', async ({ roomId, autoDj, vibe } = {}, ack) => {
+      const state = await getRoomState(roomId);
+      if (!state) return;
+      if (!hasRoomControl(state.room, socket.user.userId)) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Host or co-host permission required.' });
+        return;
+      }
+      const settings = await updateRoomSettings(roomId, { autoDj, vibe });
+      if (!settings) return;
+      io.to(roomId).emit('room-settings-updated', { roomId, ...settings });
+      if (typeof ack === 'function') ack({ ok: true, ...settings });
     });
 
     socket.on('room-chat', ({ roomId, text } = {}, ack) => {

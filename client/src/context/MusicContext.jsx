@@ -140,6 +140,11 @@ export function MusicProvider({ children }) {
   const [activeRoomId, setActiveRoomId] = useState(null);
   const [isRoomMode, setIsRoomMode] = useState(false);
 
+  // Sleep timer state
+  const [sleepEndTime, setSleepEndTime] = useState(null);
+  const [sleepMinutesLeft, setSleepMinutesLeft] = useState(0);
+  const libraryHydratedRef = useRef(false);
+
   // Initialize session & live catalog
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -147,8 +152,25 @@ export function MusicProvider({ children }) {
       try {
         const session = await ensureGuestSession();
         setUser(session);
+        // Hydrate cloud library (MongoDB) if available
+        try {
+          const { data: lib } = await api.get('/library');
+          if (Array.isArray(lib?.favourites) && lib.favourites.length > 0) {
+            setFavourites(lib.favourites);
+            localStorage.setItem('together_favourites_v2', JSON.stringify(lib.favourites));
+          }
+          if (Array.isArray(lib?.playlists) && lib.playlists.length > 0) {
+            setPlaylists(lib.playlists);
+            localStorage.setItem('together_playlists', JSON.stringify(lib.playlists));
+          }
+        } catch {
+          // fallback to localStorage silently
+        } finally {
+          libraryHydratedRef.current = true;
+        }
       } catch (err) {
         console.warn('[MusicContext] Guest session init skipped:', err.message);
+        libraryHydratedRef.current = true;
       }
 
       const [tracksRes, artistsRes, providersRes, recsRes] = await Promise.allSettled([
@@ -556,6 +578,70 @@ export function MusicProvider({ children }) {
     }
   }, []);
 
+  // Cloud-sync favourites & playlists to MongoDB
+  useEffect(() => {
+    if (!libraryHydratedRef.current || !user) return;
+    const t = setTimeout(() => {
+      api.put('/library', { favourites, playlists }).catch(() => {});
+    }, 600);
+    return () => clearTimeout(t);
+  }, [favourites, playlists, user]);
+
+  // Sleep Timer countdown & auto-pause
+  const setSleepTimer = useCallback((minutes) => {
+    if (!minutes || minutes <= 0) {
+      setSleepEndTime(null);
+      setSleepMinutesLeft(0);
+      return;
+    }
+    setSleepEndTime(Date.now() + minutes * 60 * 1000);
+    setSleepMinutesLeft(minutes);
+  }, []);
+
+  useEffect(() => {
+    if (!sleepEndTime) {
+      setSleepMinutesLeft(0);
+      return;
+    }
+    const tick = () => {
+      const diffMs = sleepEndTime - Date.now();
+      if (diffMs <= 0) {
+        audioRef.current.pause();
+        setSleepEndTime(null);
+        setSleepMinutesLeft(0);
+      } else {
+        setSleepMinutesLeft(Math.ceil(diffMs / 60000));
+      }
+    };
+    tick();
+    const id = setInterval(tick, 10000);
+    return () => clearInterval(id);
+  }, [sleepEndTime]);
+
+  // Global keyboard shortcuts (Space: play/pause, M: mute, Left/Right: seek ±5s)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space' && !isRoomMode) {
+        e.preventDefault();
+        toggleSoloPlayPause();
+      } else if (e.code === 'KeyM') {
+        toggleMute();
+      } else if (e.code === 'ArrowRight' && !isRoomMode) {
+        e.preventDefault();
+        seekSolo(currentTime + 5);
+      } else if (e.code === 'ArrowLeft' && !isRoomMode) {
+        e.preventDefault();
+        seekSolo(Math.max(0, currentTime - 5));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isRoomMode, toggleSoloPlayPause, toggleMute, seekSolo, currentTime]);
+
   return (
     <MusicContext.Provider
       value={{
@@ -607,6 +693,8 @@ export function MusicProvider({ children }) {
         setActiveRoomId,
         isRoomMode,
         setIsRoomMode,
+        sleepMinutesLeft,
+        setSleepTimer,
       }}
     >
       {children}

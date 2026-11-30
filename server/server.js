@@ -5,8 +5,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { Server } from 'socket.io';
 import { connectDB } from './config/db.js';
-import { apiLimiter, optionalAuth } from './middleware/auth.js';
-import { createGuestSession } from './controllers/roomController.js';
+import { apiLimiter, optionalAuth, requireAuth } from './middleware/auth.js';
+import { createGuestSession, handleGetLibrary, handleSaveLibrary } from './controllers/roomController.js';
 import roomRoutes from './routes/roomRoutes.js';
 import musicRoutes from './routes/musicRoutes.js';
 import { registerRoomSockets } from './sockets/roomSocket.js';
@@ -53,6 +53,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.post('/api/auth/guest', optionalAuth, createGuestSession);
+app.get('/api/library', requireAuth, handleGetLibrary);
+app.put('/api/library', requireAuth, handleSaveLibrary);
 app.use('/api/rooms', optionalAuth, roomRoutes);
 app.use('/api/music', musicRoutes);
 

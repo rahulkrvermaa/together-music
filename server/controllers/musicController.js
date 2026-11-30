@@ -3,6 +3,7 @@ import { YouTubeProvider } from '../providers/YouTubeProvider.js';
 import { getFallbackWavBuffer } from '../providers/fallbackCatalog.js';
 import { isDbConnected } from '../config/db.js';
 import { TrackModel } from '../models/Track.js';
+import { fetchLyrics } from '../services/lyricsService.js';
 
 const youtubeProvider = new YouTubeProvider();
 const audiusProvider = new AudiusProvider();
@@ -123,6 +124,40 @@ export async function getArtists(req, res) {
     () => youtubeProvider.getArtists(q),
     () => audiusProvider.getArtists(q)
   );
+  return res.json(result);
+}
+
+export async function fetchAutoDjTrack({ vibe = 'Hindi Bollywood', currentTrack = null, excludeIds = [] } = {}) {
+  try {
+    const result = await withYouTubeFallback(
+      () =>
+        youtubeProvider.getRecommendations({
+          seedTrackId: currentTrack?.id || '',
+          genre: vibe,
+          artist: currentTrack?.artist || '',
+          excludeIds,
+        }),
+      () =>
+        audiusProvider.getRecommendations({
+          seedTrackId: currentTrack?.id || '',
+          genre: vibe,
+          artist: currentTrack?.artist || '',
+          excludeIds,
+        })
+    );
+    const list = result?.tracks || [];
+    if (list.length === 0) return null;
+    const pool = list.filter((t) => !excludeIds.includes(t.id));
+    const choices = pool.length > 0 ? pool : list;
+    return choices[Math.floor(Math.random() * Math.min(choices.length, 5))];
+  } catch {
+    return null;
+  }
+}
+
+export async function getLyrics(req, res) {
+  const { title = '', artist = '' } = req.query;
+  const result = await fetchLyrics({ title, artist });
   return res.json(result);
 }
 

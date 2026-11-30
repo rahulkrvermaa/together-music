@@ -21,12 +21,25 @@ import {
   MessageCircle,
   X,
   Hand,
+  Mic2,
+  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import { useMusicRoom } from '../hooks/useMusicRoom.js';
 import { useMusic } from '../context/MusicContext.jsx';
 import { api, resolveMediaUrl } from '../services/api.js';
 import { formatDuration } from '../utils/format.js';
 import { ArtworkImage } from '../components/ArtworkImage.jsx';
+import { LyricsPanel } from '../components/LyricsPanel.jsx';
+
+const VIBE_PRESETS = [
+  'Hindi Bollywood',
+  'Punjabi',
+  'Bhojpuri',
+  'Romantic',
+  'Electronic',
+  'English Pop',
+];
 
 export function ListeningRoomPage({ onRoomContextChange }) {
   const { roomId } = useParams();
@@ -46,6 +59,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
   const {
     roomState,
     isHost,
+    isPrimaryHost,
     connectionStatus,
     syncNotice,
     error,
@@ -55,6 +69,9 @@ export function ListeningRoomPage({ onRoomContextChange }) {
     songRequests,
     requestPlay,
     respondSongRequest,
+    setCoHost,
+    transferHost,
+    updateRoomSettings,
     sendChat,
     sendReaction,
     hostPlay,
@@ -72,6 +89,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
   const [queueSearch, setQueueSearch] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [chatText, setChatText] = useState('');
+  const [showLyrics, setShowLyrics] = useState(false);
 
   useEffect(() => {
     onRoomContextChange?.(roomHook);
@@ -214,7 +232,7 @@ export function ListeningRoomPage({ onRoomContextChange }) {
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Link Copied' : 'Invite Friends'}</span>
           </button>
-          {isHost ? (
+          {isPrimaryHost ? (
             <button
               type="button"
               onClick={async () => {
@@ -324,9 +342,27 @@ export function ListeningRoomPage({ onRoomContextChange }) {
                           Host controls playback
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setShowLyrics((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                          showLyrics
+                            ? 'bg-[#C5F36A]/15 border-[#C5F36A]/50 text-[#C5F36A]'
+                            : 'bg-[#181B19] border-[#282D29] text-[#929891] hover:text-[#F5F6F2]'
+                        }`}
+                      >
+                        <Mic2 className="w-3.5 h-3.5" />
+                        <span>{showLyrics ? 'Hide Lyrics' : 'Lyrics'}</span>
+                      </button>
                     </div>
                   </div>
                 </div>
+
+                {showLyrics && (
+                  <div className="rounded-[12px] bg-[#090A0A]/70 border border-[#282D29] p-4">
+                    <LyricsPanel track={currentTrack} currentTime={currentTime} maxHeightClass="max-h-[220px]" />
+                  </div>
+                )}
 
                 {/* Synced Timeline */}
                 <div className="space-y-1.5">
@@ -516,37 +552,129 @@ export function ListeningRoomPage({ onRoomContextChange }) {
 
         {/* Right Column: Listeners + Add to Queue */}
         <div className="lg:col-span-5 space-y-6">
+          {/* Room Vibe & Auto-DJ */}
+          <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-semibold text-[#F5F6F2] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C5F36A]" />
+                  <span>Auto-DJ & Room Vibe</span>
+                </h3>
+                <p className="text-[11px] text-[#929891]">
+                  Auto-play matching tracks when queue empties
+                </p>
+              </div>
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateRoomSettings({
+                      autoDj: !room.autoDj,
+                      vibe: room.vibe || 'Hindi Bollywood',
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    room.autoDj
+                      ? 'bg-[#C5F36A] text-[#090A0A]'
+                      : 'bg-[#181B19] border border-[#282D29] text-[#929891]'
+                  }`}
+                >
+                  {room.autoDj ? 'Auto-DJ ON' : 'Auto-DJ OFF'}
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 rounded-full bg-[#181B19] border border-[#282D29] text-[11px] text-[#929891]">
+                  {room.autoDj ? `Auto-DJ: ${room.vibe || 'Hindi'}` : 'Auto-DJ OFF'}
+                </span>
+              )}
+            </div>
+            {isHost && (
+              <div className="flex flex-wrap gap-1.5">
+                {VIBE_PRESETS.map((vibeName) => {
+                  const active = (room.vibe || 'Hindi Bollywood') === vibeName;
+                  return (
+                    <button
+                      key={vibeName}
+                      type="button"
+                      onClick={() => updateRoomSettings({ autoDj: Boolean(room.autoDj), vibe: vibeName })}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#C5F36A]/15 text-[#C5F36A] border border-[#C5F36A]/40'
+                          : 'bg-[#181B19] text-[#929891] hover:text-[#F5F6F2] border border-[#282D29]'
+                      }`}
+                    >
+                      {vibeName}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Friends Listening */}
-          <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-5 space-y-3.5">
+          <div className="bg-[#111313] border border-[#282D29] rounded-[16px] p-4 sm:p-5 space-y-3.5">
             <h3 className="text-base font-semibold text-[#F5F6F2]">
               Listeners ({connectedListeners.length})
             </h3>
             <div className="space-y-2">
-              {listeners.map((l) => (
-                <div
-                  key={l.userId}
-                  className="flex items-center justify-between p-2.5 rounded-[10px] bg-[#181B19]"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-[#C5F36A]/15 text-[#C5F36A] flex items-center justify-center text-xs font-bold shrink-0">
-                      {l.avatar || l.displayName?.slice(0, 2).toUpperCase()}
+              {listeners.map((l) => {
+                const isRoomOwner = l.userId === room.hostId;
+                const isCoHost = Array.isArray(room.coHostIds) && room.coHostIds.includes(l.userId);
+                return (
+                  <div
+                    key={l.userId}
+                    className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[10px] bg-[#181B19]"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-[#C5F36A]/15 text-[#C5F36A] flex items-center justify-center text-xs font-bold shrink-0">
+                        {l.avatar || l.displayName?.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-[#F5F6F2] truncate">
+                          {l.displayName}
+                        </p>
+                        <p className="text-[11px] text-[#929891]">
+                          {l.isConnected ? 'Listening live' : 'Disconnected'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-[#F5F6F2] truncate">
-                        {l.displayName}
-                      </p>
-                      <p className="text-[11px] text-[#929891]">
-                        {l.isConnected ? 'Listening live' : 'Disconnected'}
-                      </p>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isRoomOwner ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#C5F36A]/15 text-[#C5F36A] text-[11px] font-semibold">
+                          <Crown className="w-3 h-3" /> Host
+                        </span>
+                      ) : (
+                        <>
+                          {isCoHost && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#83D98A]/15 text-[#83D98A] text-[11px] font-semibold">
+                              <ShieldCheck className="w-3 h-3" /> Co-Host
+                            </span>
+                          )}
+                          {isPrimaryHost && l.isConnected && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setCoHost(l.userId, !isCoHost)}
+                                className="px-2 py-1 rounded-full bg-[#111313] hover:bg-[#222623] border border-[#282D29] text-[10.5px] text-[#F5F6F2] cursor-pointer"
+                                title={isCoHost ? 'Remove Co-Host' : 'Promote to Co-Host'}
+                              >
+                                {isCoHost ? 'Remove Co-Host' : '+ Co-Host'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => transferHost(l.userId)}
+                                className="px-2 py-1 rounded-full bg-[#111313] hover:bg-[#C5F36A] text-[#929891] hover:text-[#090A0A] border border-[#282D29] text-[10.5px] font-medium cursor-pointer"
+                                title="Transfer Host Ownership"
+                              >
+                                Make Host
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
-                  {l.userId === room.hostId && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#C5F36A]/15 text-[#C5F36A] text-[11px] font-semibold">
-                      <Crown className="w-3 h-3" /> Host
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

@@ -27,7 +27,15 @@ export function useMusicRoom(roomId) {
   const scheduledTimerRef = useRef(null);
   const playbackRef = useRef(null);
 
-  const isHost = Boolean(roomState?.room?.hostId && user?.userId && roomState.room.hostId === user.userId);
+  const isPrimaryHost = Boolean(
+    roomState?.room?.hostId && user?.userId && roomState.room.hostId === user.userId
+  );
+  const isHost = Boolean(
+    isPrimaryHost ||
+      (user?.userId &&
+        Array.isArray(roomState?.room?.coHostIds) &&
+        roomState.room.coHostIds.includes(user.userId))
+  );
 
   const applyServerPlayback = useCallback(
     (playback, track) => {
@@ -207,6 +215,28 @@ export function useMusicRoom(roomId) {
       setSongRequests(Array.isArray(requests) ? requests : []);
     };
 
+    const onRolesUpdated = ({ hostId, coHostIds }) => {
+      setRoomState((prev) =>
+        prev
+          ? {
+              ...prev,
+              room: { ...prev.room, hostId, coHostIds: coHostIds || [] },
+            }
+          : prev
+      );
+    };
+
+    const onSettingsUpdated = ({ autoDj, vibe }) => {
+      setRoomState((prev) =>
+        prev
+          ? {
+              ...prev,
+              room: { ...prev.room, autoDj: Boolean(autoDj), vibe: vibe || prev.room.vibe },
+            }
+          : prev
+      );
+    };
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('room-state', onRoomState);
@@ -220,6 +250,8 @@ export function useMusicRoom(roomId) {
     socket.on('room-chat-message', onChatMessage);
     socket.on('room-reaction', onReaction);
     socket.on('song-requests-updated', onSongRequestsUpdated);
+    socket.on('room-roles-updated', onRolesUpdated);
+    socket.on('room-settings-updated', onSettingsUpdated);
 
     if (socket.connected) {
       onConnect();
@@ -254,6 +286,8 @@ export function useMusicRoom(roomId) {
       socket.off('room-chat-message', onChatMessage);
       socket.off('room-reaction', onReaction);
       socket.off('song-requests-updated', onSongRequestsUpdated);
+      socket.off('room-roles-updated', onRolesUpdated);
+      socket.off('room-settings-updated', onSettingsUpdated);
       setIsRoomMode(false);
       setActiveRoomId(null);
     };
@@ -270,6 +304,7 @@ export function useMusicRoom(roomId) {
   return {
     roomState,
     isHost,
+    isPrimaryHost,
     connectionStatus,
     syncNotice,
     error,
@@ -280,6 +315,11 @@ export function useMusicRoom(roomId) {
     requestPlay: (trackId) => emitAck('request-play', { roomId, trackId }),
     respondSongRequest: (requestId, approve) =>
       emitAck('host-respond-request', { roomId, requestId, approve }),
+    setCoHost: (targetUserId, enabled) =>
+      emitAck('host-set-cohost', { roomId, targetUserId, enabled }),
+    transferHost: (newHostId) => emitAck('host-transfer', { roomId, newHostId }),
+    updateRoomSettings: ({ autoDj, vibe }) =>
+      emitAck('host-update-settings', { roomId, autoDj, vibe }),
     sendChat: (text) => emitAck('room-chat', { roomId, text }),
     sendReaction: (emoji) => {
       const token = localStorage.getItem('together_token');
