@@ -64,8 +64,11 @@ export class YouTubeProvider extends MusicProvider {
   constructor() {
     super('youtube');
     this.cache = new Map();
+    this.inFlight = new Map();
     this.lastHealthy = true;
     this.cooldownUntil = 0;
+    this.needsProbe = true;
+    this.probePromise = null;
   }
 
   getApiKey() {
@@ -118,34 +121,66 @@ export class YouTubeProvider extends MusicProvider {
   async _fetchJson(path) {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('YOUTUBE_API_KEY is not configured');
+    if (Date.now() < this.cooldownUntil) {
+      throw new Error('YouTube API in quota cooldown');
+    }
 
     const sep = path.includes('?') ? '&' : '?';
     const url = `${YT_API_BASE}${path}${sep}key=${encodeURIComponent(apiKey)}`;
     const cached = this._getCached(url);
     if (cached) return cached;
 
-    try {
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        if (res.status === 403 || res.status === 429) {
-          this.cooldownUntil = Date.now() + 30 * 60 * 1000;
-        }
-        throw new Error(`YouTube API HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`);
+    // Wait for single startup/post-cooldown probe so a burst of requests doesn't spam 429s
+    if (this.probePromise) {
+      await this.probePromise.catch(() => {});
+      if (Date.now() < this.cooldownUntil) {
+        throw new Error('YouTube API in quota cooldown');
       }
-      const json = await res.json();
-      this.lastHealthy = true;
-      this.cooldownUntil = 0;
-      this._setCached(url, json);
-      return json;
-    } catch (err) {
-      this.lastHealthy = false;
-      throw err;
     }
+
+    if (this.inFlight.has(url)) {
+      return this.inFlight.get(url);
+    }
+
+    const isProbe = this.needsProbe;
+    const reqPromise = (async () => {
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          if (res.status === 403 || res.status === 429) {
+            this.cooldownUntil = Date.now() + 60 * 60 * 1000;
+            this.needsProbe = true;
+          }
+          throw new Error(`YouTube API HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`);
+        }
+        const json = await res.json();
+        this.lastHealthy = true;
+        this.cooldownUntil = 0;
+        this.needsProbe = false;
+        this._setCached(url, json);
+        return json;
+      } catch (err) {
+        this.lastHealthy = false;
+        throw err;
+      } finally {
+        this.inFlight.delete(url);
+        if (isProbe) {
+          this.probePromise = null;
+        }
+      }
+    })();
+
+    if (isProbe && !this.probePromise) {
+      this.needsProbe = false;
+      this.probePromise = reqPromise;
+    }
+    this.inFlight.set(url, reqPromise);
+    return reqPromise;
   }
 
   _normalizeVideo(item, fallbackLanguage = 'Global') {
