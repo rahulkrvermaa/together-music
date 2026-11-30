@@ -67,14 +67,14 @@ app.use((err, _req, res, _next) => {
 registerRoomSockets(io);
 
 async function start() {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`[TOGETHER] Server listening on http://0.0.0.0:${PORT}`);
+  });
+
   await connectDB();
   setInterval(() => {
     cleanupStaleRooms().catch((err) => console.error('[Cleanup]', err.message));
   }, 1000 * 60 * 30);
-
-  server.listen(PORT, () => {
-    console.log(`[TOGETHER] Server listening on http://localhost:${PORT}`);
-  });
 }
 
 start();
